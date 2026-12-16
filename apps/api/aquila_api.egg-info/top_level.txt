@@ -1,4 +1,0 @@
-adapters
-app
-apps
-workers
