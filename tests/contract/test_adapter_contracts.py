@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from adapters.llm.gemini_client import GeminiAdapter, _extract_json_object
 from adapters.openbb.mapper import map_openbb_historical_bars
 from adapters.sec.companyfacts import extract_financial_facts
 from adapters.sec.submissions import extract_filings_from_submissions
@@ -102,3 +103,33 @@ def test_openbb_and_tradingagents_adapter_contracts() -> None:
     assert parsed["review_status"] == "DRAFT"
     assert len(parsed["bull_case"]) >= 1
     assert len(parsed["bear_case"]) >= 1
+
+
+def test_gemini_adapter_header_auth_and_json_contract() -> None:
+    """Verifies GeminiAdapter uses x-goog-api-key header (never URL query key) and parses structured JSON."""
+    adapter = GeminiAdapter(api_key="AIzaSyMockTestKey9876", model="gemini-2.5-flash")
+    endpoint = adapter._endpoint()
+    headers = adapter._headers()
+
+    assert "AIzaSyMockTestKey9876" not in endpoint
+    assert endpoint.endswith("/models/gemini-2.5-flash:generateContent")
+    assert headers["x-goog-api-key"] == "AIzaSyMockTestKey9876"
+
+    mock_gemini_payload = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {
+                            "text": '```json\n{"summary": "Grounded in [CLAIM-XBRL-01].", "hypotheses": ["H1"], "bull_case": ["B1"], "bear_case": ["BR1"], "risks": ["R1"], "unknowns": ["U1"]}\n```'
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+    raw = GeminiAdapter._extract_candidate_text(mock_gemini_payload)
+    structured = _extract_json_object(raw)
+    assert "[CLAIM-XBRL-01]" in structured["summary"]
+    assert structured["hypotheses"] == ["H1"]
+

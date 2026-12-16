@@ -35,7 +35,7 @@
 | **6. Model Lab** | 模型实验室 | Baseline / Linear / Ridge / 隔离 Qlib LightGBM 训练、Purge/Embargo 审计、特征重要性、失败实验完整保留 |
 | **7. Backtest** | 策略回测 | Top-K 等权周频/月频/日频调仓、`next_open` 成交、佣金与滑点扣除、SPY 基准对比、水下回撤与模拟成交明细 |
 | **8. Portfolio** | 模拟组合 | 强制 `simulation=true` 虚拟现金账本、买卖/分红/拆股确定性重算、行业暴露、GnuCash 复式记账 CSV 导出 |
-| **9. AI Research** | AI 投研 | 11 个只读受控工具、区分 Fact / Calculation / Hypothesis / Bull / Bear / Unknown、证据 SHA-256 溯源、TradingAgents CLI 适配、人工审核与 Obsidian 归档 |
+| **9. AI Research** | AI 投研 | 原生接入 **Google Gemini API**（`gemini-2.5-flash` / `gemini-2.5-pro` 等，支持界面内一键配置测速或 `.env` `GEMINI_API_KEY`）与 OpenAI 兼容接口；11 个只读受控工具、区分 Fact / Calculation / Hypothesis / Bull / Bear / Unknown、证据 SHA-256 溯源、TradingAgents CLI 适配、人工审核与 Obsidian 归档 |
 | **10. Data & Knowledge** | 数据与知识 | 数据采集任务触发、10+1 工具实时探针、DuckDB Gold Parquet 扫描、自动化数据质量检查记录、Obsidian RAG 检索 |
 
 ---

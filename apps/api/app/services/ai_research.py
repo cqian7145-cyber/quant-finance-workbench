@@ -11,10 +11,12 @@ from sqlalchemy.orm import Session
 
 from adapters.fred.vintage import filter_macro_point_in_time
 from adapters.knowledge_rag.obsidian_rag import search_obsidian_knowledge_base
+from adapters.llm.gemini_client import GeminiAdapter, OpenAICompatibleAdapter
 from adapters.tradingagents.runner import run_tradingagents_cli
 from app.core.config import Settings, get_settings
 from app.core.errors import AquilaError
 from app.core.security import redact_secrets
+from app.services.ai_config_store import resolve_ai_config
 from app.models.entities import (
     AgentRun,
     BacktestRun,
@@ -320,6 +322,7 @@ def execute_ai_research_run(
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     cfg = settings or get_settings()
+    ai_cfg = resolve_ai_config(cfg)
     eff_date = as_of_date or datetime.now(timezone.utc).date()
     sec = resolve_security(db, symbol)
 
@@ -330,9 +333,9 @@ def execute_ai_research_run(
         subject_id=sec.canonical_symbol,
         as_of_date=eff_date,
         workflow_engine=workflow_engine,
-        model_provider=cfg.ai_provider if cfg.ai_api_key else "aquila_deterministic_evidence_director",
-        model_name=cfg.ai_model if cfg.ai_api_key else "evidence-synth-1.0",
-        prompt_version="1.0.0",
+        model_provider=ai_cfg.provider if ai_cfg.is_llm_ready else "local_deterministic",
+        model_name=ai_cfg.model if ai_cfg.is_llm_ready else "evidence-synth-1.0",
+        prompt_version="1.1.0",
         status="RUNNING",
         started_at=datetime.now(timezone.utc),
     )
@@ -533,60 +536,122 @@ def execute_ai_research_run(
             )
             ta_supplement = ta_res["markdown_content"]
 
-        # Optional external LLM synthesis strictly constrained to verified facts
-        llm_interpretation: str | None = None
-        if cfg.ai_api_key and cfg.ai_api_base:
+        # External LLM (Google Gemini or OpenAI-compatible) synthesis strictly grounded in verified claims
+        llm_synthesis: dict[str, Any] | None = None
+        llm_warning: str | None = None
+        active_engine_label = "local_deterministic:evidence-synth-1.0"
+
+        if ai_cfg.is_llm_ready:
+            synth_tool_name = (
+                "gemini_generate_content"
+                if ai_cfg.provider == "gemini"
+                else "openai_chat_completions"
+            )
+            t0 = time.perf_counter()
             try:
-                prompt = (
-                    f"Research Question: {question}\n"
-                    f"Verified Facts: {json.dumps(facts_claims, ensure_ascii=False)}\n"
-                    f"Verified Calculations: {json.dumps(calc_claims, ensure_ascii=False)}\n"
-                    "Provide a concise 3-sentence institutional synthesis without inventing any unverified numbers."
-                )
-                with httpx.Client(timeout=20.0) as client:
-                    resp = client.post(
-                        f"{cfg.ai_api_base.rstrip('/')}/chat/completions",
-                        headers={"Authorization": f"Bearer {cfg.ai_api_key}"},
-                        json={
-                            "model": cfg.ai_model,
-                            "messages": [{"role": "user", "content": prompt}],
-                            "temperature": 0.1,
-                        },
+                if ai_cfg.provider == "gemini":
+                    adapter: Any = GeminiAdapter(
+                        api_key=ai_cfg.api_key,
+                        model=ai_cfg.model,
+                        api_base=ai_cfg.api_base,
                     )
-                    if resp.status_code == 200:
-                        llm_interpretation = resp.json()["choices"][0]["message"]["content"].strip()
-            except Exception:
-                llm_interpretation = None
+                else:
+                    adapter = OpenAICompatibleAdapter(
+                        api_key=ai_cfg.api_key,
+                        api_base=ai_cfg.api_base,
+                        model=ai_cfg.model,
+                    )
+                llm_synthesis = adapter.synthesize_research_brief(
+                    question=question,
+                    company_profile=profile,
+                    facts_claims=facts_claims,
+                    calc_claims=calc_claims,
+                    rag_snippets=notes.get("results", []),
+                    as_of_date=eff_date.isoformat(),
+                )
+                active_engine_label = f"{ai_cfg.provider}:{ai_cfg.model}"
+                db.add(
+                    ToolCallLog(
+                        agent_run_id=agent_run.agent_run_id,
+                        tool_name=synth_tool_name,
+                        arguments_summary={
+                            "provider": ai_cfg.provider,
+                            "model": ai_cfg.model,
+                            "facts_count": len(facts_claims),
+                            "calcs_count": len(calc_claims),
+                        },
+                        result_summary={"keys": list(llm_synthesis.keys())},
+                        status="SUCCEEDED",
+                        duration_ms=int((time.perf_counter() - t0) * 1000),
+                    )
+                )
+                db.flush()
+            except Exception as llm_exc:
+                llm_warning = f"{ai_cfg.provider} ({ai_cfg.model}) synthesis error: {str(llm_exc)[:240]}. Fell back to local deterministic evidence summary."
+                db.add(
+                    ToolCallLog(
+                        agent_run_id=agent_run.agent_run_id,
+                        tool_name=synth_tool_name,
+                        arguments_summary={"provider": ai_cfg.provider, "model": ai_cfg.model},
+                        result_summary={"error": str(llm_exc)[:240]},
+                        status="FAILED",
+                        duration_ms=int((time.perf_counter() - t0) * 1000),
+                    )
+                )
+                db.flush()
+
+        def _as_str_list(val: Any, fallback: list[str]) -> list[str]:
+            if isinstance(val, list):
+                cleaned = [str(x).strip() for x in val if str(x).strip()]
+                if cleaned:
+                    return cleaned
+            return fallback
+
+        default_hypotheses = [
+            f"{sec.company_name} ({sec.sector or 'US Equity'}) capital efficiency and cash-flow conversion remain primary drivers of medium-term multiple durability.",
+            "Forward equity risk premium sensitivity depends on the 10Y Treasury real yield trajectory and quarterly earnings revision breadth.",
+        ]
+        default_bull = [
+            "Sustained operating cash flow generation supports reinvestment and balance-sheet resilience.",
+            "Demonstrated competitive scale within its core industry vertical.",
+        ]
+        default_bear = [
+            "Multiple compression risk if 10Y Treasury yields rise or revenue growth decelerates versus consensus.",
+            "Regulatory, capital expenditure intensity, or competitive margin pressure.",
+        ]
+        default_risks = [
+            "Point-in-time accounting figures reflect historical SEC filings and may exclude subsequent non-GAAP segment adjustments.",
+            "Historical price momentum and backtest Sharpe ratios do not predict future returns.",
+        ]
+        default_unknowns = unknowns or [
+            "Forward management guidance text and unlisted competitor private metrics require manual transcript review."
+        ]
+
+        llm_unknowns = _as_str_list((llm_synthesis or {}).get("unknowns"), [])
+        merged_unknowns = list(dict.fromkeys([*unknowns, *llm_unknowns])) or default_unknowns
 
         structured = {
             "title": report.title,
             "as_of_date": eff_date.isoformat(),
             "question": question,
+            "ai_engine": active_engine_label,
+            "llm_warning": llm_warning,
             "company_profile": profile,
-            "summary": llm_interpretation
-            or (
-                f"Point-in-time evidence brief for {sec.canonical_symbol} ({sec.company_name}) as of {eff_date.isoformat()}, "
-                f"synthesizing {len(facts_claims)} verified regulatory/macro facts and {len(calc_claims)} reproducible market calculations."
+            "summary": (
+                str(llm_synthesis.get("summary")).strip()
+                if (llm_synthesis and llm_synthesis.get("summary"))
+                else (
+                    f"Point-in-time evidence brief for {sec.canonical_symbol} ({sec.company_name}) as of {eff_date.isoformat()}, "
+                    f"synthesizing {len(facts_claims)} verified regulatory/macro facts and {len(calc_claims)} reproducible market calculations."
+                )
             ),
             "facts": facts_claims,
             "calculations": calc_claims,
-            "hypotheses": [
-                f"{sec.company_name} ({sec.sector or 'US Equity'}) capital efficiency and cash-flow conversion remain primary drivers of medium-term multiple durability.",
-                "Forward equity risk premium sensitivity depends on the 10Y Treasury real yield trajectory and quarterly earnings revision breadth.",
-            ],
-            "bull_case": [
-                "Sustained operating cash flow generation supports reinvestment and balance-sheet resilience.",
-                "Demonstrated competitive scale within its core industry vertical.",
-            ],
-            "bear_case": [
-                "Multiple compression risk if 10Y Treasury yields rise or revenue growth decelerates versus consensus.",
-                "Regulatory, capital expenditure intensity, or competitive margin pressure.",
-            ],
-            "risks": [
-                "Point-in-time accounting figures reflect historical SEC filings and may exclude subsequent non-GAAP segment adjustments.",
-                "Historical price momentum and backtest Sharpe ratios do not predict future returns.",
-            ],
-            "unknowns": unknowns or ["Forward management guidance text and unlisted competitor private metrics require manual transcript review."],
+            "hypotheses": _as_str_list((llm_synthesis or {}).get("hypotheses"), default_hypotheses),
+            "bull_case": _as_str_list((llm_synthesis or {}).get("bull_case"), default_bull),
+            "bear_case": _as_str_list((llm_synthesis or {}).get("bear_case"), default_bear),
+            "risks": _as_str_list((llm_synthesis or {}).get("risks"), default_risks),
+            "unknowns": merged_unknowns,
             "knowledge_base_hits": notes.get("results", []),
             "evidence_ids": [e.evidence_id for e in evidences],
             "limitations": [

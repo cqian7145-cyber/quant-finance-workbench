@@ -15,6 +15,7 @@ from adapters.openbb.version_probe import probe_openbb_environment
 from adapters.tradingagents.version_probe import probe_tradingagents
 from app.core.config import Settings, get_settings
 from app.models.entities import IntegrationRecord
+from app.services.ai_config_store import get_public_ai_status
 from workers.qlib.runner import probe_qlib_worker
 
 
@@ -29,6 +30,7 @@ def probe_all_integrations(db: Session, settings: Settings | None = None) -> lis
     moomoo = probe_moomoo_opend(cfg.moomoo_opend_host, cfg.moomoo_opend_port)
     gnucash = probe_gnucash()
     obs = probe_obsidian_and_rag(cfg.obsidian_vault_path, cfg.knowledge_os_python_exe)
+    ai_status = get_public_ai_status(cfg)
 
     fincept_exists = Path("C:/Program Files/FinceptTerminalCommunity/FinceptTerminal.exe").exists()
     pbi_exists = Path("C:/Program Files/Microsoft Power BI Desktop").exists()
@@ -133,6 +135,21 @@ def probe_all_integrations(db: Session, settings: Settings | None = None) -> lis
             "version": "Desktop x86" if gnucash["installed"] else None,
             "endpoint_or_path": gnucash["install_dir"],
             "details": gnucash,
+        },
+        {
+            "code": "gemini_ai_director",
+            "name": "Google Gemini AI (Research Director)",
+            "role": "Evidence-Grounded LLM Synthesis & Copilot Reasoning",
+            "priority": "P0",
+            "status": "AVAILABLE" if ai_status["configured"] else "INSTALLED_NOT_VERIFIED",
+            "version": ai_status["model"],
+            "endpoint_or_path": "https://generativelanguage.googleapis.com/v1beta",
+            "details": {
+                "provider": ai_status["provider"],
+                "configured": ai_status["configured"],
+                "key_source": ai_status["key_source"],
+                "mode_label": ai_status["mode_label"],
+            },
         },
         {
             "code": "obsidian_lancedb_rag",

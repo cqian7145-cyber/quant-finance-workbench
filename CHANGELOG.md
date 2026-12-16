@@ -2,6 +2,14 @@
 
 All notable changes to the **AQUILA** workstation are documented in this file.
 
+## [1.2.0] - 2026-12-17
+
+### Added
+- **Native Google Gemini API Integration (`adapters/llm/gemini_client.py` & `AiConfigModal.tsx`):**
+  - Added native Google Gemini REST v1beta adapter (`gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-2.5-flash-lite`, `gemini-2.0-flash`) authenticating via `x-goog-api-key` HTTP header with JSON-schema evidence-grounded research synthesis (`[CLAIM-...]` citations).
+  - Added git-ignored local vault `data/ai_provider_config.json` + `.env` (`GEMINI_API_KEY`) resolution, strict API key masking (`AIza••••xxxx`), and `/api/v1/ai/config` & `/api/v1/ai/test` latency verification endpoints.
+  - Added in-app `shadcn/ui` **Gemini & AI Engine Settings Modal** and separated footer/header telemetry into **`Local Backend API: CONNECTED`** vs **`AI LLM Engine`** status.
+
 ## [1.1.0] - 2026-12-17
 
 ### Changed & Enhanced

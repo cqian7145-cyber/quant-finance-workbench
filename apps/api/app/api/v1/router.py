@@ -17,7 +17,10 @@ from adapters.knowledge_rag.obsidian_rag import (
     export_markdown_to_obsidian,
     search_obsidian_knowledge_base,
 )
+from adapters.llm.gemini_client import GeminiAdapter, OpenAICompatibleAdapter
 from app.api.v1.schemas import (
+    AiConfigUpdateRequest,
+    AiConnectionTestRequest,
     BacktestCreateRequest,
     CompanyNoteCreateRequest,
     DatasetBuildRequest,
@@ -65,6 +68,11 @@ from app.models.entities import (
     SymbolHistory,
     ToolCallLog,
     WatchlistItem,
+)
+from app.services.ai_config_store import (
+    get_public_ai_status,
+    resolve_ai_config,
+    save_local_ai_config,
 )
 from app.services.ai_research import READ_ONLY_TOOL_SCHEMAS, execute_ai_research_run
 from app.services.backtest_engine import run_backtest
@@ -154,6 +162,7 @@ def get_health(db: Session = Depends(get_db)) -> dict[str, Any]:
             "fallback_active": db_runtime.fallback_active,
             "fallback_reason": db_runtime.fallback_reason,
         },
+        "ai_engine": get_public_ai_status(),
         "counts": {
             "securities": sec_count,
             "daily_bars": bar_count,
@@ -1333,6 +1342,78 @@ def export_portfolio_gnucash_csv(portfolio_id: str, db: Session = Depends(get_db
 # ============================================================================
 # 7. AI Research, Evidence Ledger, Reports & Obsidian Export
 # ============================================================================
+
+
+@router.get("/ai/config")
+def get_ai_config_endpoint() -> dict[str, Any]:
+    return get_public_ai_status()
+
+
+@router.post("/ai/config")
+def update_ai_config_endpoint(req: AiConfigUpdateRequest) -> dict[str, Any]:
+    try:
+        return save_local_ai_config(
+            provider=req.provider,
+            model=req.model,
+            api_key=req.api_key,
+            api_base=req.api_base,
+            clear_key=req.clear_key,
+        )
+    except ValueError as exc:
+        raise AquilaError("INVALID_AI_CONFIG", str(exc), status_code=400)
+
+
+@router.post("/ai/test")
+def test_ai_connection_endpoint(req: AiConnectionTestRequest) -> dict[str, Any]:
+    saved = resolve_ai_config()
+    provider = (req.provider or saved.provider or "gemini").strip().lower()
+    if provider == "local_deterministic":
+        return {
+            "ok": True,
+            "provider": "local_deterministic",
+            "model": "evidence-synth-1.0",
+            "latency_ms": 0,
+            "reply_excerpt": "Offline deterministic rule synthesizer ready.",
+        }
+
+    key = (
+        req.api_key.strip()
+        if (req.api_key and req.api_key.strip() and "••••" not in req.api_key)
+        else saved.api_key
+    )
+    model = (req.model or saved.model or "gemini-2.5-flash").strip()
+
+    try:
+        if provider == "gemini":
+            if not key:
+                raise AquilaError(
+                    "GEMINI_KEY_MISSING",
+                    "Please enter a Google Gemini API Key (from Google AI Studio) or set GEMINI_API_KEY in .env.",
+                    status_code=400,
+                )
+            base = (req.api_base or saved.api_base or "https://generativelanguage.googleapis.com/v1beta").strip()
+            return GeminiAdapter(api_key=key, model=model, api_base=base).test_connection()
+
+        if provider == "openai_compatible":
+            base = (req.api_base or saved.api_base).strip()
+            if not base or not key:
+                raise AquilaError(
+                    "OPENAI_CONFIG_MISSING",
+                    "OpenAI-compatible mode requires both API Base URL and API Key.",
+                    status_code=400,
+                )
+            return OpenAICompatibleAdapter(api_key=key, api_base=base, model=model).test_connection()
+
+        raise AquilaError("UNSUPPORTED_AI_PROVIDER", f"Unsupported provider '{provider}'.", status_code=400)
+    except AquilaError:
+        raise
+    except Exception as exc:
+        raise AquilaError(
+            "AI_CONNECTION_TEST_FAILED",
+            str(exc),
+            status_code=502,
+            details={"provider": provider, "model": model},
+        )
 
 
 @router.get("/research/tools")

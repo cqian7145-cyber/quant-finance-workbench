@@ -4,10 +4,12 @@ from pathlib import Path
 import pytest
 
 from adapters.knowledge_rag.obsidian_rag import export_markdown_to_obsidian
+from app.core.config import Settings
 from app.core.errors import AquilaError
 from app.core.security import PROHIBITED_TRADING_PATTERNS, redact_secrets, validate_screener_rule
 from app.db.session import DatabaseRuntime, initialize_database
 from app.main import app
+from app.services.ai_config_store import get_public_ai_status, mask_api_key, save_local_ai_config
 from app.services.ai_research import ReadOnlyResearchToolbox
 from app.services.seed_catalog import seed_reference_catalog
 
@@ -88,3 +90,20 @@ def test_obsidian_exporter_prevents_silent_overwrite(tmp_path: Path) -> None:
         overwrite=True,
     )
     assert "Explicit Confirmed Update" in p2.read_text(encoding="utf-8")
+
+
+def test_gemini_local_key_store_masks_secret_in_public_status(tmp_path: Path) -> None:
+    cfg = Settings(DATA_ROOT=str(tmp_path / "data"), GEMINI_API_KEY="")
+    raw_secret = "AIzaSySecretExampleKey123456789"
+    public_after_save = save_local_ai_config(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        api_key=raw_secret,
+        settings=cfg,
+    )
+    assert public_after_save["configured"] is True
+    assert public_after_save["provider"] == "gemini"
+    assert public_after_save["masked_key"] == mask_api_key(raw_secret)
+    assert raw_secret not in str(public_after_save)
+    assert raw_secret not in str(get_public_ai_status(cfg))
+

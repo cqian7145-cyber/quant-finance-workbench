@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { BookCheck, CheckCircle2, ExternalLink, FileSpreadsheet, Shield, Sparkles } from "lucide-react";
+import { BookCheck, CheckCircle2, ExternalLink, FileSpreadsheet, Settings2, Shield, Sparkles } from "lucide-react";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle, SpotlightCard } from "../../components/ui/Card";
@@ -9,9 +9,15 @@ import { apiRequest } from "../../lib/api";
 
 interface Props {
   focusedReportId?: string | null;
+  aiEngine?: any;
+  onOpenAiSettings?: () => void;
 }
 
-export const AiResearchPage: React.FC<Props> = ({ focusedReportId }) => {
+export const AiResearchPage: React.FC<Props> = ({
+  focusedReportId,
+  aiEngine,
+  onOpenAiSettings,
+}) => {
   const [reports, setReports] = useState<any[]>([]);
   const [activeReport, setActiveReport] = useState<any>(null);
   const [tools, setTools] = useState<any[]>([]);
@@ -106,8 +112,22 @@ export const AiResearchPage: React.FC<Props> = ({ focusedReportId }) => {
     <PageTransition>
       <SectionHeader
         badge="EVIDENCE-BACKED MULTI-AGENT ORCHESTRATOR"
-        title="AI Research Director & TradingAgents Workflow"
+        title="AI Research Director & Gemini Synthesis"
         subtitle="Read-only tool sandbox · Separates Facts, Calculations, Hypotheses, Bull/Bear Cases & Unknowns · SHA-256 Evidence Ledger & Obsidian export"
+        actions={
+          onOpenAiSettings && (
+            <Button
+              variant={aiEngine?.configured ? "secondary" : "outline"}
+              size="sm"
+              onClick={onOpenAiSettings}
+            >
+              <Settings2 className="h-3.5 w-3.5 text-sky-400" />
+              {aiEngine?.configured
+                ? `Engine: ${aiEngine.provider.toUpperCase()} (${aiEngine.model})`
+                : "Configure Gemini API Key"}
+            </Button>
+          )
+        }
       />
 
       <Card className="p-4 space-y-3.5 text-xs">
@@ -225,6 +245,9 @@ export const AiResearchPage: React.FC<Props> = ({ focusedReportId }) => {
                     <Badge variant="cyan">
                       Evidence Citations: {activeReport.evidence?.length || 0}
                     </Badge>
+                    {sp.ai_engine && (
+                      <Badge variant="purple">Synthesizer: {sp.ai_engine}</Badge>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -238,6 +261,12 @@ export const AiResearchPage: React.FC<Props> = ({ focusedReportId }) => {
                   </Button>
                 </div>
               </div>
+
+              {sp.llm_warning && (
+                <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-[11.5px] text-amber-300">
+                  {sp.llm_warning}
+                </div>
+              )}
 
               <div className="rounded-xl border border-sky-500/25 bg-sky-500/[0.06] p-3.5 leading-relaxed text-foreground/95">
                 <strong className="text-sky-400">Executive Synthesis:</strong> {sp.summary}

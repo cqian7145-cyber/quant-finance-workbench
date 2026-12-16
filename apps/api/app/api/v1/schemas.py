@@ -140,3 +140,19 @@ class CompanyNoteCreateRequest(BaseModel):
     title: str
     markdown_body: str
     tags: list[str] = Field(default_factory=list)
+
+
+class AiConfigUpdateRequest(BaseModel):
+    provider: str = "gemini"  # gemini | openai_compatible | local_deterministic
+    model: str | None = "gemini-2.5-flash"
+    api_key: str | None = None
+    api_base: str | None = None
+    clear_key: bool = False
+
+
+class AiConnectionTestRequest(BaseModel):
+    provider: str | None = None
+    model: str | None = None
+    api_key: str | None = None
+    api_base: str | None = None
+

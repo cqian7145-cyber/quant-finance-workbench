@@ -7,7 +7,7 @@ $env:PYTHONPATH = "$Root;$Root\apps\api"
 
 Write-Host "[1/2] Starting AQUILA FastAPI Backend on http://127.0.0.1:8000 ..." -ForegroundColor Green
 Start-Process -FilePath "$Root\.venv\Scripts\python.exe" `
-    -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000" `
+    -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000", "--reload" `
     -WorkingDirectory "$Root\apps\api" `
     -WindowStyle Minimized
 

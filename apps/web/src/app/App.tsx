@@ -17,9 +17,12 @@ import {
   Moon,
   PanelRightOpen,
   Search,
+  Settings2,
   ShieldCheck,
+  Sparkles,
   Sun,
 } from "lucide-react";
+import { AiConfigModal } from "../components/AiConfigModal";
 import { CommandPalette } from "../components/CommandPalette";
 import { ResearchCopilotDrawer } from "../components/ResearchCopilotDrawer";
 import { Badge } from "../components/ui/Badge";
@@ -68,17 +71,22 @@ export const App: React.FC = () => {
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(true);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
 
   const [health, setHealth] = useState<any>(null);
+
+  const refreshHealth = () => {
+    apiRequest<any>("/api/v1/health")
+      .then(setHealth)
+      .catch(() => setHealth({ status: "offline" }));
+  };
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
   useEffect(() => {
-    apiRequest<any>("/api/v1/health")
-      .then(setHealth)
-      .catch(() => setHealth({ status: "offline" }));
+    refreshHealth();
   }, [activeModule]);
 
   useEffect(() => {
@@ -113,6 +121,13 @@ export const App: React.FC = () => {
         modules={PRIMARY_NAV}
         onSelectModule={(id) => setActiveModule(id as ModuleId)}
         onSelectSymbol={jumpToCompany}
+      />
+
+      {/* Google Gemini & AI Engine Settings Modal */}
+      <AiConfigModal
+        open={aiModalOpen}
+        onClose={() => setAiModalOpen(false)}
+        onUpdated={refreshHealth}
       />
 
       {/* Top Glassmorphic Workstation Header */}
@@ -157,7 +172,26 @@ export const App: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5 text-xs">
-          <Badge variant="emerald" pulse className="hidden lg:inline-flex">
+          <button
+            type="button"
+            onClick={() => setAiModalOpen(true)}
+            title="Configure Google Gemini API Key & Model"
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] transition ${
+              health?.ai_engine?.configured
+                ? "border-sky-400/45 bg-sky-500/12 text-sky-400 shadow-glow-cyan hover:bg-sky-500/20"
+                : "border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>
+              {health?.ai_engine?.configured
+                ? `Gemini: ${health.ai_engine.model}`
+                : "Set Gemini API Key"}
+            </span>
+            <Settings2 className="h-3 w-3 opacity-70" />
+          </button>
+
+          <Badge variant="emerald" pulse className="hidden xl:inline-flex">
             <ShieldCheck className="h-3 w-3" />
             RESEARCH &amp; SIMULATION ONLY
           </Badge>
@@ -293,7 +327,13 @@ export const App: React.FC = () => {
               {activeModule === "model-lab" && <ModelLabPage dark={dark} />}
               {activeModule === "backtest" && <BacktestPage dark={dark} />}
               {activeModule === "portfolio" && <PortfolioPage />}
-              {activeModule === "ai-research" && <AiResearchPage focusedReportId={focusedReportId} />}
+              {activeModule === "ai-research" && (
+                <AiResearchPage
+                  focusedReportId={focusedReportId}
+                  aiEngine={health?.ai_engine}
+                  onOpenAiSettings={() => setAiModalOpen(true)}
+                />
+              )}
               {activeModule === "data-center" && <DataCenterPage />}
             </motion.div>
           </AnimatePresence>
@@ -304,6 +344,8 @@ export const App: React.FC = () => {
           {copilotOpen && (
             <ResearchCopilotDrawer
               activeSymbol={activeSymbol}
+              aiEngine={health?.ai_engine}
+              onOpenAiSettings={() => setAiModalOpen(true)}
               onClose={() => setCopilotOpen(false)}
               onOpenFullReport={jumpToReport}
             />
@@ -314,7 +356,10 @@ export const App: React.FC = () => {
       {/* Precision Telemetry Status Footer */}
       <footer className="flex h-7 shrink-0 items-center justify-between border-t border-border/80 bg-card/85 px-4 font-mono text-[10.5px] text-muted-foreground backdrop-blur-md">
         <div className="flex items-center gap-4">
-          <span className="inline-flex items-center gap-1.5">
+          <span
+            className="inline-flex items-center gap-1.5"
+            title="Connection between React Web UI (5173) and local Python FastAPI Quant Server (127.0.0.1:8000)"
+          >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
                 health?.status === "ok"
@@ -322,19 +367,34 @@ export const App: React.FC = () => {
                   : "bg-rose-400"
               }`}
             />
-            API:{" "}
+            Local Backend API:{" "}
             <strong className={health?.status === "ok" ? "text-emerald-400" : "text-rose-400"}>
               {health?.status === "ok" ? "CONNECTED" : "OFFLINE"}
             </strong>
           </span>
-          <span className="hidden sm:inline">Engine: {health?.database?.dialect || "N/A"}</span>
-          <span>
-            Bars: <strong className="text-foreground">{health?.counts?.daily_bars ?? 0}</strong> · XBRL Facts:{" "}
-            <strong className="text-foreground">{health?.counts?.financial_facts ?? 0}</strong> · Gold Datasets:{" "}
+
+          <button
+            type="button"
+            onClick={() => setAiModalOpen(true)}
+            className="inline-flex items-center gap-1.5 hover:underline"
+            title="Click to configure Google Gemini API Key"
+          >
+            <span>AI LLM:</span>
+            <strong className={health?.ai_engine?.configured ? "text-sky-400" : "text-amber-400"}>
+              {health?.ai_engine?.configured
+                ? `${health.ai_engine.provider.toUpperCase()} (${health.ai_engine.model})`
+                : "LOCAL RULE MODE (Click to Set Gemini Key)"}
+            </strong>
+          </button>
+
+          <span className="hidden lg:inline">DB: {health?.database?.dialect || "N/A"}</span>
+          <span className="hidden md:inline">
+            Bars: <strong className="text-foreground">{health?.counts?.daily_bars ?? 0}</strong> · XBRL:{" "}
+            <strong className="text-foreground">{health?.counts?.financial_facts ?? 0}</strong> · Datasets:{" "}
             <strong className="text-foreground">{health?.counts?.datasets ?? 0}</strong>
           </span>
         </div>
-        <div>AQUILA v1.0.0 · Local-First · Live Broker Execution Disabled</div>
+        <div>AQUILA v1.1.0 · Local-First · Live Broker Execution Disabled</div>
       </footer>
     </div>
   );

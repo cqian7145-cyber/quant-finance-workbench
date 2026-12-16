@@ -78,7 +78,14 @@ class Settings(BaseSettings):
     )
     fred_api_key: str = Field(default="", alias="FRED_API_KEY")
 
-    ai_provider: str = Field(default="openai_compatible", alias="AI_PROVIDER")
+    ai_provider: str = Field(default="gemini", alias="AI_PROVIDER")
+    gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
+    google_api_key: str = Field(default="", alias="GOOGLE_API_KEY")
+    gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
+    gemini_api_base: str = Field(
+        default="https://generativelanguage.googleapis.com/v1beta",
+        alias="GEMINI_API_BASE",
+    )
     ai_api_base: str = Field(default="", alias="AI_API_BASE")
     ai_api_key: str = Field(default="", alias="AI_API_KEY")
     ai_model: str = Field(default="deepseek-chat", alias="AI_MODEL")

@@ -58,4 +58,15 @@ describe("AQUILA Workstation UI, Motion & Formatting Safeguards", () => {
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     expect(await screen.findByRole("dialog", { name: /Global Workstation Command Palette/i })).toBeInTheDocument();
   });
+
+  it("distinguishes Local Backend API from Gemini AI Engine and opens Gemini Settings dialog", async () => {
+    render(<App />);
+    await screen.findByText(/Research Overview Dashboard/i);
+    expect(screen.getByText(/Local Backend API:/i)).toBeInTheDocument();
+    const geminiBtn = screen.getByRole("button", { name: /Set Gemini API Key/i });
+    fireEvent.click(geminiBtn);
+    expect(
+      await screen.findByRole("dialog", { name: /Gemini & AI Engine Configuration/i })
+    ).toBeInTheDocument();
+  });
 });

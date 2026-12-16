@@ -9,12 +9,16 @@ import { Textarea } from "./ui/Input";
 
 interface Props {
   activeSymbol: string;
+  aiEngine?: any;
+  onOpenAiSettings?: () => void;
   onClose: () => void;
   onOpenFullReport: (reportId: string) => void;
 }
 
 export const ResearchCopilotDrawer: React.FC<Props> = ({
   activeSymbol,
+  aiEngine,
+  onOpenAiSettings,
   onClose,
   onOpenFullReport,
 }) => {
@@ -106,7 +110,17 @@ export const ResearchCopilotDrawer: React.FC<Props> = ({
           <span className="inline-flex items-center gap-1 text-emerald-500 dark:text-emerald-400">
             <ShieldCheck className="h-3 w-3" /> Read-only tools
           </span>
-          <span className="font-mono">Zero broker access</span>
+          {onOpenAiSettings && (
+            <button
+              type="button"
+              onClick={onOpenAiSettings}
+              className={`font-mono underline ${
+                aiEngine?.configured ? "text-sky-400" : "text-amber-400"
+              }`}
+            >
+              {aiEngine?.configured ? `Gemini (${aiEngine.model})` : "Connect Gemini API →"}
+            </button>
+          )}
         </div>
       </form>
 
