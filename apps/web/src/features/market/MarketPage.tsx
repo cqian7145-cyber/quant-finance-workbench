@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { Globe, Landmark } from "lucide-react";
+import { ArrowUpRight, Globe, Landmark } from "lucide-react";
 import { CandlestickChart } from "../../components/CandlestickChart";
 import { EChartBox } from "../../components/EChartBox";
+import { AnimatedTabs } from "../../components/ui/AnimatedTabs";
+import { Badge } from "../../components/ui/Badge";
+import { Button } from "../../components/ui/Button";
+import { Card, CardContent, CardHeader, CardTitle, SpotlightCard } from "../../components/ui/Card";
+import { Input } from "../../components/ui/Input";
+import { PageTransition, SectionHeader } from "../../components/ui/PageTransition";
 import { apiRequest } from "../../lib/api";
 import { fmtCurrency, fmtNumber, fmtPercent, gainColorClass } from "../../lib/format";
 
@@ -10,9 +16,11 @@ interface Props {
   onSelectCompany: (symbol: string) => void;
 }
 
+const QUICK_TICKERS = ["SPY", "QQQ", "MSFT", "AAPL", "NVDA", "AMZN", "GOOGL", "META"] as const;
+
 export const MarketPage: React.FC<Props> = ({ dark, onSelectCompany }) => {
   const [overview, setOverview] = useState<any>(null);
-  const [chartSymbol, setChartSymbol] = useState("SPY");
+  const [chartSymbol, setChartSymbol] = useState<string>("SPY");
   const [barsPayload, setBarsPayload] = useState<any>(null);
   const [macroId, setMacroId] = useState("DGS10");
   const [vintageCutoff, setVintageCutoff] = useState("");
@@ -26,7 +34,7 @@ export const MarketPage: React.FC<Props> = ({ dark, onSelectCompany }) => {
   }, []);
 
   useEffect(() => {
-    apiRequest<any>(`/api/v1/market/bars/${encodeURIComponent(chartSymbol)}?limit=320`)
+    apiRequest<any>(`/api/v1/market/bars/${encodeURIComponent(chartSymbol)}?limit=500`)
       .then(setBarsPayload)
       .catch((e) => setError(e.message));
   }, [chartSymbol]);
@@ -40,171 +48,194 @@ export const MarketPage: React.FC<Props> = ({ dark, onSelectCompany }) => {
 
   const macroOption = {
     tooltip: { trigger: "axis" as const },
-    grid: { left: 48, right: 20, top: 24, bottom: 32 },
+    grid: { left: 48, right: 20, top: 24, bottom: 30 },
     xAxis: {
       type: "category" as const,
       data: (macroSeries?.observations || []).map((o: any) => o.date),
+      axisLine: { lineStyle: { color: "rgba(148,163,184,0.2)" } },
     },
-    yAxis: { type: "value" as const, scale: true },
+    yAxis: {
+      type: "value" as const,
+      scale: true,
+      splitLine: { lineStyle: { color: "rgba(148,163,184,0.08)", type: "dashed" as const } },
+    },
     series: [
       {
         name: macroSeries?.series_id || macroId,
         type: "line" as const,
         showSymbol: false,
         smooth: true,
-        lineStyle: { width: 2, color: "#38bdf8" },
-        areaStyle: { color: "rgba(56,189,248,0.12)" },
+        lineStyle: { width: 2.2, color: "#38bdf8" },
+        areaStyle: {
+          color: {
+            type: "linear" as const,
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: "rgba(56,189,248,0.28)" },
+              { offset: 1, color: "rgba(56,189,248,0.0)" },
+            ],
+          },
+        },
         data: (macroSeries?.observations || []).map((o: any) => o.value),
       },
     ],
   };
 
   return (
-    <div className="space-y-6 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-4">
-        <div>
-          <h1 className="text-xl font-semibold">Market Intelligence &amp; Macro Regime</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            UTC stored · Displayed in America/New_York · Explicit source, currency, adjustment &amp; vintage attribution
-          </p>
-        </div>
-        {error && <span className="text-xs text-rose-400">{error}</span>}
-      </div>
+    <PageTransition>
+      <SectionHeader
+        badge="US BENCHMARKS & MACRO REGIME"
+        title="Market Intelligence & Macro Curve"
+        subtitle="UTC persisted · America/New_York session alignment · Explicit provider, adjustment & ALFRED vintage attribution"
+        actions={error ? <Badge variant="rose">{error}</Badge> : undefined}
+      />
 
       {/* Benchmark ETFs */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {(overview?.benchmarks || []).map((b: any) => (
-          <button
-            key={b.symbol}
-            onClick={() => setChartSymbol(b.symbol)}
-            className={`rounded-lg border p-3.5 text-left transition ${
-              chartSymbol === b.symbol
-                ? "border-sky-500 bg-sky-500/5"
-                : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 hover:border-sky-500/50"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-sm font-bold">{b.symbol}</span>
-              <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-                {b.delay_status}
-              </span>
-            </div>
-            <div className="line-clamp-1 text-xs text-slate-400">{b.name}</div>
-            <div className="mt-2 flex items-baseline justify-between">
-              <span className="font-mono text-lg font-semibold">
-                {b.close !== null ? fmtCurrency(b.close, b.currency) : "N/A"}
-              </span>
-              <span className={`font-mono text-xs ${gainColorClass(b.change_1d)}`}>
-                1D: {fmtPercent(b.change_1d)}
-              </span>
-            </div>
-            <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-400">
-              <span>20D: {fmtPercent(b.change_20d)}</span>
-              <span>{b.trade_date || "Not ingested"}</span>
-            </div>
-          </button>
-        ))}
-      </div>
-
-      {/* Interactive Lightweight Chart */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Globe className="h-4 w-4 text-sky-500" />
-            <span className="font-mono text-sm font-bold">{barsPayload?.symbol || chartSymbol}</span>
-            <span className="text-xs text-slate-400">{barsPayload?.company_name}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {["SPY", "QQQ", "MSFT", "AAPL", "NVDA", "AMZN", "GOOGL", "META"].map((sym) => (
-              <button
-                key={sym}
-                onClick={() => setChartSymbol(sym)}
-                className={`rounded px-2 py-1 font-mono text-xs ${
-                  chartSymbol === sym
-                    ? "bg-sky-600 text-white"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                {sym}
-              </button>
-            ))}
-            <button
-              onClick={() => onSelectCompany(chartSymbol)}
-              className="rounded border border-sky-500/50 px-2.5 py-1 text-xs text-sky-500 hover:bg-sky-500/10"
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        {(overview?.benchmarks || []).map((b: any) => {
+          const selected = chartSymbol === b.symbol;
+          return (
+            <SpotlightCard
+              key={b.symbol}
+              interactive
+              onClick={() => setChartSymbol(b.symbol)}
+              className={`p-4 ${
+                selected ? "border-sky-400/60 ring-1 ring-sky-400/30 shadow-glow-cyan" : ""
+              }`}
             >
-              Deep Dive →
-            </button>
-          </div>
-        </div>
-
-        <div className="mb-2 flex flex-wrap gap-4 font-mono text-[11px] text-slate-400">
-          <span>Source: {barsPayload?.source_name || "N/A"}</span>
-          <span>Adjustment: {barsPayload?.adjustment_method || "N/A"}</span>
-          <span>Session: {barsPayload?.session_type || "REGULAR"}</span>
-          <span>Delay: {barsPayload?.delay_status || "N/A"}</span>
-          <span>As-of: {barsPayload?.last_trade_date || "N/A"}</span>
-        </div>
-
-        <CandlestickChart bars={barsPayload?.bars || []} dark={dark} height={360} />
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-sm font-bold text-sky-400">{b.symbol}</span>
+                <Badge variant={b.close !== null ? "secondary" : "outline"}>{b.delay_status}</Badge>
+              </div>
+              <div className="mt-0.5 truncate text-xs text-muted-foreground">{b.name}</div>
+              <div className="mt-3 flex items-baseline justify-between">
+                <span className="font-mono text-xl font-bold tracking-tight">
+                  {b.close !== null ? fmtCurrency(b.close, b.currency) : "N/A"}
+                </span>
+                {b.change_1d !== null ? (
+                  <Badge variant={b.change_1d >= 0 ? "emerald" : "rose"}>
+                    1D {fmtPercent(b.change_1d)}
+                  </Badge>
+                ) : (
+                  <span className="font-mono text-xs text-muted-foreground">N/A</span>
+                )}
+              </div>
+              <div className="mt-2 flex justify-between border-t border-border/50 pt-1.5 font-mono text-[10.5px] text-muted-foreground">
+                <span className={gainColorClass(b.change_20d)}>20D: {fmtPercent(b.change_20d)}</span>
+                <span>{b.trade_date || "Not ingested"}</span>
+              </div>
+            </SpotlightCard>
+          );
+        })}
       </div>
+
+      {/* Interactive Lightweight Chart Canvas */}
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 space-y-0">
+          <div className="space-y-1">
+            <CardTitle>
+              <Globe className="h-4 w-4 text-sky-400" />
+              <span className="font-mono text-base font-bold text-sky-400">
+                {barsPayload?.symbol || chartSymbol}
+              </span>
+              <span className="text-xs font-normal text-muted-foreground">
+                {barsPayload?.company_name}
+              </span>
+            </CardTitle>
+            <div className="flex flex-wrap gap-2 font-mono text-[10.5px] text-muted-foreground">
+              <Badge variant="outline">Source: {barsPayload?.source_name || "N/A"}</Badge>
+              <Badge variant="outline">Adj: {barsPayload?.adjustment_method || "N/A"}</Badge>
+              <Badge variant="outline">Session: {barsPayload?.session_type || "REGULAR"}</Badge>
+              <Badge variant="cyan">As-of: {barsPayload?.last_trade_date || "N/A"}</Badge>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <AnimatedTabs
+              layoutId="market-quick-symbol-tabs"
+              size="xs"
+              activeTab={chartSymbol}
+              onChange={setChartSymbol}
+              tabs={QUICK_TICKERS.map((sym) => ({ id: sym, label: sym }))}
+            />
+            <Button variant="outline" size="xs" onClick={() => onSelectCompany(chartSymbol)}>
+              Deep Dive <ArrowUpRight className="h-3 w-3" />
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <CandlestickChart bars={barsPayload?.bars || []} dark={dark} height={370} />
+        </CardContent>
+      </Card>
 
       {/* FRED / ALFRED Macro Dashboard */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="space-y-2 lg:col-span-5">
-          <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <Landmark className="h-4 w-4 text-amber-400" /> FRED / ALFRED Macro Indicators
-          </h2>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {(overview?.macro_indicators || []).map((m: any) => (
-              <button
-                key={m.series_id}
-                onClick={() => setMacroId(m.series_id)}
-                className={`rounded border p-2.5 text-left ${
-                  macroId === m.series_id
-                    ? "border-amber-400 bg-amber-500/10"
-                    : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60"
-                }`}
-              >
-                <div className="flex items-center justify-between font-mono text-xs font-bold">
-                  <span>{m.series_id}</span>
-                  <span className="text-[10px] font-normal text-slate-400">{m.frequency || "N/A"}</span>
-                </div>
-                <div className="line-clamp-1 text-[11px] text-slate-400">{m.title}</div>
-                <div className="mt-1.5 font-mono text-sm font-semibold">
-                  {m.latest_value !== null ? fmtNumber(m.latest_value, 2) : "N/A"}{" "}
-                  <span className="text-[10px] font-normal text-slate-400">{m.unit}</span>
-                </div>
-                <div className="mt-0.5 font-mono text-[10px] text-slate-500">
-                  Obs: {m.observation_date || "N/A"} · Vintage: {m.vintage_date || "N/A"}
-                </div>
-              </button>
-            ))}
+        <div className="space-y-2.5 lg:col-span-5">
+          <div className="flex items-center gap-2 px-1 text-sm font-semibold">
+            <Landmark className="h-4 w-4 text-amber-400" /> FRED / ALFRED Macro Series
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {(overview?.macro_indicators || []).map((m: any) => {
+              const active = macroId === m.series_id;
+              return (
+                <SpotlightCard
+                  key={m.series_id}
+                  interactive
+                  glowColor="rgba(251, 191, 36, 0.14)"
+                  onClick={() => setMacroId(m.series_id)}
+                  className={`p-3 ${
+                    active ? "border-amber-400/60 bg-amber-500/[0.06]" : ""
+                  }`}
+                >
+                  <div className="flex items-center justify-between font-mono text-xs font-bold">
+                    <span className={active ? "text-amber-400" : "text-foreground"}>{m.series_id}</span>
+                    <span className="text-[10px] font-normal text-muted-foreground">
+                      {m.frequency || "N/A"}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">{m.title}</div>
+                  <div className="mt-2 font-mono text-base font-bold">
+                    {m.latest_value !== null ? fmtNumber(m.latest_value, 2) : "N/A"}{" "}
+                    <span className="text-[10px] font-normal text-muted-foreground">{m.unit}</span>
+                  </div>
+                  <div className="mt-1 font-mono text-[10px] text-muted-foreground">
+                    Obs: {m.observation_date || "N/A"} · Vint: {m.vintage_date || "N/A"}
+                  </div>
+                </SpotlightCard>
+              );
+            })}
           </div>
         </div>
 
-        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 lg:col-span-7">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <Card className="lg:col-span-7">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
             <div>
-              <div className="text-sm font-semibold">
-                {macroSeries?.title || macroId} (<span className="font-mono">{macroId}</span>)
-              </div>
-              <div className="text-[11px] text-slate-400">
-                Unit: {macroSeries?.unit || "N/A"} · Point-in-Time Vintage Filter prevents macro revision look-ahead
-              </div>
+              <CardTitle>
+                <span>{macroSeries?.title || macroId}</span>
+                <Badge variant="amber">{macroId}</Badge>
+              </CardTitle>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Unit: {macroSeries?.unit || "N/A"} · Point-in-Time Vintage Filter blocks revised macro look-ahead
+              </p>
             </div>
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="text-slate-400">PIT As-of:</span>
-              <input
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-muted-foreground whitespace-nowrap">PIT Cutoff:</span>
+              <Input
                 type="date"
                 value={vintageCutoff}
                 onChange={(e) => setVintageCutoff(e.target.value)}
-                className="rounded border border-slate-300 dark:border-slate-700 bg-transparent px-2 py-1 font-mono text-xs"
+                className="w-36 font-mono"
               />
             </div>
-          </div>
-          <EChartBox option={macroOption} height={310} dark={dark} />
-        </div>
+          </CardHeader>
+          <CardContent>
+            <EChartBox option={macroOption} height={320} dark={dark} />
+          </CardContent>
+        </Card>
       </div>
-    </div>
+    </PageTransition>
   );
 };

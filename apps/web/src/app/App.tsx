@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   BarChart3,
   Bot,
@@ -6,6 +7,7 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
+  Command,
   Cpu,
   Database,
   Filter,
@@ -18,7 +20,9 @@ import {
   ShieldCheck,
   Sun,
 } from "lucide-react";
+import { CommandPalette } from "../components/CommandPalette";
 import { ResearchCopilotDrawer } from "../components/ResearchCopilotDrawer";
+import { Badge } from "../components/ui/Badge";
 import { AiResearchPage } from "../features/ai-research/AiResearchPage";
 import { BacktestPage } from "../features/backtest/BacktestPage";
 import { CompanyPage } from "../features/company/CompanyPage";
@@ -43,17 +47,17 @@ export type ModuleId =
   | "ai-research"
   | "data-center";
 
-export const PRIMARY_NAV: { id: ModuleId; label: string; icon: React.ComponentType<any> }[] = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "market", label: "Market", icon: BarChart3 },
-  { id: "company", label: "Company", icon: Building2 },
-  { id: "screener", label: "Screener", icon: Filter },
-  { id: "factor-lab", label: "Factor Lab", icon: FlaskConical },
-  { id: "model-lab", label: "Model Lab", icon: Cpu },
-  { id: "backtest", label: "Backtest", icon: LineChart },
-  { id: "portfolio", label: "Portfolio", icon: Briefcase },
-  { id: "ai-research", label: "AI Research", icon: Bot },
-  { id: "data-center", label: "Data & Knowledge", icon: Database },
+export const PRIMARY_NAV: { id: ModuleId; label: string; group: string; icon: React.ComponentType<any> }[] = [
+  { id: "dashboard", label: "Dashboard", group: "TERMINAL", icon: LayoutDashboard },
+  { id: "market", label: "Market", group: "TERMINAL", icon: BarChart3 },
+  { id: "company", label: "Company", group: "TERMINAL", icon: Building2 },
+  { id: "screener", label: "Screener", group: "TERMINAL", icon: Filter },
+  { id: "factor-lab", label: "Factor Lab", group: "QUANT LAB", icon: FlaskConical },
+  { id: "model-lab", label: "Model Lab", group: "QUANT LAB", icon: Cpu },
+  { id: "backtest", label: "Backtest", group: "QUANT LAB", icon: LineChart },
+  { id: "portfolio", label: "Portfolio", group: "SIMULATION", icon: Briefcase },
+  { id: "ai-research", label: "AI Research", group: "INTELLIGENCE", icon: Bot },
+  { id: "data-center", label: "Data & Knowledge", group: "INTELLIGENCE", icon: Database },
 ];
 
 export const App: React.FC = () => {
@@ -63,10 +67,9 @@ export const App: React.FC = () => {
   const [dark, setDark] = useState(true);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(true);
+  const [commandOpen, setCommandOpen] = useState(false);
 
   const [health, setHealth] = useState<any>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchHits, setSearchHits] = useState<any[]>([]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -79,23 +82,19 @@ export const App: React.FC = () => {
   }, [activeModule]);
 
   useEffect(() => {
-    if (!searchQuery.trim()) {
-      setSearchHits([]);
-      return;
-    }
-    const timer = setTimeout(() => {
-      apiRequest<any>(`/api/v1/securities/search?q=${encodeURIComponent(searchQuery)}&limit=8`)
-        .then((res) => setSearchHits(res.results || []))
-        .catch(() => setSearchHits([]));
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const jumpToCompany = (sym: string) => {
     setActiveSymbol(sym.toUpperCase());
     setActiveModule("company");
-    setSearchQuery("");
-    setSearchHits([]);
   };
 
   const jumpToReport = (reportId: string) => {
@@ -103,174 +102,236 @@ export const App: React.FC = () => {
     setActiveModule("ai-research");
   };
 
+  const activeNavObj = PRIMARY_NAV.find((n) => n.id === activeModule);
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      {/* Top Global Workstation Bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4">
+    <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
+      {/* Global Command Palette (Ctrl+K / Cmd+K) */}
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        modules={PRIMARY_NAV}
+        onSelectModule={(id) => setActiveModule(id as ModuleId)}
+        onSelectSymbol={jumpToCompany}
+      />
+
+      {/* Top Glassmorphic Workstation Header */}
+      <header className="relative z-30 flex h-13 shrink-0 items-center justify-between border-b border-border/80 bg-card/80 px-4 py-2 backdrop-blur-xl">
         <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2">
-            <span className="rounded bg-sky-600 px-2 py-0.5 font-mono text-xs font-bold tracking-wider text-white">
-              AQUILA
-            </span>
-            <span className="hidden text-xs font-medium text-slate-500 dark:text-slate-400 md:inline">
-              US Equity Research &amp; Quant Workstation
-            </span>
-          </div>
-
-          {/* Global Ticker / Company / CIK Search */}
-          <div className="relative w-64 md:w-80">
-            <div className="flex items-center rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1">
-              <Search className="mr-2 h-3.5 w-3.5 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search Ticker (e.g. MSFT, FB), Name, CIK..."
-                className="w-full bg-transparent text-xs outline-none"
-              />
+          {/* Brand Emblem + Breadcrumb */}
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-sky-400/40 bg-gradient-to-br from-sky-500/25 via-indigo-500/20 to-slate-900 shadow-glow-cyan">
+              <svg viewBox="0 0 24 24" className="h-4 w-4 text-sky-400" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M12 3L3 19h5.5L12 12.5 15.5 19H21L12 3z" strokeLinejoin="round" />
+              </svg>
             </div>
-
-            {searchHits.length > 0 && (
-              <div className="absolute left-0 top-9 z-50 w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl divide-y divide-slate-800/50">
-                {searchHits.map((hit) => (
-                  <button
-                    key={hit.security_id}
-                    onClick={() => jumpToCompany(hit.symbol)}
-                    className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <div>
-                      <span className="font-mono font-bold text-sky-500">{hit.symbol}</span>{" "}
-                      <span className="text-slate-600 dark:text-slate-300">{hit.company_name}</span>
-                    </div>
-                    <span className="font-mono text-[10px] text-slate-400">
-                      {hit.exchange_code} · {hit.cik || hit.asset_type}
-                    </span>
-                  </button>
-                ))}
+            <div className="flex flex-col">
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-xs font-bold tracking-[0.18em] text-foreground">
+                  AQUILA
+                </span>
+                <span className="rounded bg-sky-500/15 px-1.5 py-0.2 font-mono text-[9.5px] font-semibold text-sky-400">
+                  v1.0
+                </span>
               </div>
-            )}
+              <span className="hidden font-mono text-[10px] text-muted-foreground md:inline">
+                WORKSTATION / <span className="text-sky-400">{activeNavObj?.label.toUpperCase()}</span>
+              </span>
+            </div>
           </div>
+
+          {/* Sleek shadcn Command Bar Trigger */}
+          <button
+            type="button"
+            onClick={() => setCommandOpen(true)}
+            className="group flex h-8 w-60 items-center justify-between rounded-lg border border-border/90 bg-background/60 px-3 text-xs text-muted-foreground shadow-inner transition hover:border-sky-500/45 hover:text-foreground md:w-80"
+          >
+            <span className="inline-flex items-center gap-2 truncate">
+              <Search className="h-3.5 w-3.5 text-sky-400 transition-transform group-hover:scale-110" />
+              <span>Search Ticker (MSFT, NVDA), CIK, Module...</span>
+            </span>
+            <kbd className="inline-flex items-center gap-0.5 rounded border border-border bg-muted/80 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+              <Command className="h-2.5 w-2.5" />K
+            </kbd>
+          </button>
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
-          <span className="hidden items-center gap-1.5 rounded border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-400 lg:inline-flex">
-            <ShieldCheck className="h-3.5 w-3.5" />
+        <div className="flex items-center gap-2.5 text-xs">
+          <Badge variant="emerald" pulse className="hidden lg:inline-flex">
+            <ShieldCheck className="h-3 w-3" />
             RESEARCH &amp; SIMULATION ONLY
-          </span>
+          </Badge>
 
-          <span className="hidden font-mono text-[11px] text-slate-400 sm:inline">
-            NY Session:{" "}
-            <strong className="text-sky-400">{health?.market_session?.session_state || "CONNECTING"}</strong>
-          </span>
+          <Badge variant="cyan" className="hidden sm:inline-flex">
+            NY: {health?.market_session?.session_state || "CONNECTING"}
+          </Badge>
 
-          <button
+          <motion.button
+            whileTap={{ scale: 0.92 }}
             onClick={() => setDark(!dark)}
-            className="rounded border border-slate-300 dark:border-slate-700 p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border/80 bg-background/60 transition hover:border-sky-500/40 hover:bg-accent"
             title="Toggle Dark / Light Theme"
           >
-            {dark ? <Sun className="h-3.5 w-3.5 text-amber-400" /> : <Moon className="h-3.5 w-3.5 text-slate-600" />}
-          </button>
+            {dark ? (
+              <Sun className="h-3.5 w-3.5 text-amber-400" />
+            ) : (
+              <Moon className="h-3.5 w-3.5 text-slate-600" />
+            )}
+          </motion.button>
 
           {!copilotOpen && (
-            <button
+            <motion.button
+              whileTap={{ scale: 0.95 }}
               onClick={() => setCopilotOpen(true)}
-              className="inline-flex items-center gap-1 rounded border border-sky-500/40 px-2 py-1 text-xs text-sky-400 hover:bg-sky-500/10"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 text-xs font-medium text-sky-400 hover:bg-sky-500/20"
             >
               <PanelRightOpen className="h-3.5 w-3.5" /> Copilot
-            </button>
+            </motion.button>
           )}
         </div>
       </header>
 
-      {/* Main 3-Pane Body */}
+      {/* Main 3-Pane Workstation Body */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Left Collapsible Primary Navigation (10 Modules) */}
-        <nav
+        {/* Left Collapsible Primary Navigation (10 Modules with Framer Motion layoutId pill) */}
+        <motion.nav
           aria-label="Primary Workstation Navigation"
-          className={`flex shrink-0 flex-col justify-between border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all ${
-            navCollapsed ? "w-14" : "w-48"
-          }`}
+          animate={{ width: navCollapsed ? 60 : 204 }}
+          transition={{ type: "spring", bounce: 0.12, duration: 0.32 }}
+          className="flex shrink-0 flex-col justify-between border-r border-border/80 bg-card/70 backdrop-blur-xl"
         >
-          <div className="space-y-1 p-2">
-            {PRIMARY_NAV.map((item) => {
+          <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1">
+            {PRIMARY_NAV.map((item, idx) => {
               const Icon = item.icon;
               const active = activeModule === item.id;
+              const showGroupHeader =
+                !navCollapsed && (idx === 0 || PRIMARY_NAV[idx - 1].group !== item.group);
+
               return (
-                <button
-                  key={item.id}
-                  onClick={() => setActiveModule(item.id)}
-                  className={`flex w-full items-center gap-2.5 rounded px-2.5 py-2 text-xs font-medium transition ${
-                    active
-                      ? "bg-sky-600 text-white"
-                      : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  {!navCollapsed && <span>{item.label}</span>}
-                </button>
+                <React.Fragment key={item.id}>
+                  {showGroupHeader && (
+                    <div className="px-2.5 pt-2.5 pb-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
+                      {item.group}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveModule(item.id)}
+                    title={navCollapsed ? item.label : undefined}
+                    className={`group relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors ${
+                      active
+                        ? "text-foreground"
+                        : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="aquila-sidebar-active-pill"
+                        transition={{ type: "spring", bounce: 0.16, duration: 0.38 }}
+                        className="absolute inset-0 rounded-lg border border-sky-400/30 bg-gradient-to-r from-sky-500/20 via-sky-500/10 to-transparent shadow-[0_0_20px_-6px_rgba(56,189,248,0.45)]"
+                      />
+                    )}
+                    {active && (
+                      <motion.span
+                        layoutId="aquila-sidebar-laser"
+                        transition={{ type: "spring", bounce: 0.16, duration: 0.38 }}
+                        className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.95)]"
+                      />
+                    )}
+                    <Icon
+                      className={`relative z-10 h-4 w-4 shrink-0 transition-colors ${
+                        active ? "text-sky-400" : "group-hover:text-sky-400/80"
+                      }`}
+                    />
+                    {!navCollapsed && (
+                      <span className="relative z-10 truncate">{item.label}</span>
+                    )}
+                  </button>
+                </React.Fragment>
               );
             })}
           </div>
 
           <button
             onClick={() => setNavCollapsed(!navCollapsed)}
-            className="flex items-center justify-center border-t border-slate-200 dark:border-slate-800 py-2.5 text-slate-400 hover:text-slate-200"
+            className="flex items-center justify-center border-t border-border/80 py-2.5 text-muted-foreground transition hover:bg-accent/50 hover:text-foreground"
             title="Toggle Sidebar"
           >
             {navCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
           </button>
-        </nav>
+        </motion.nav>
 
-        {/* Center Workspace */}
-        <main className="flex-1 overflow-y-auto">
-          {activeModule === "dashboard" && (
-            <DashboardPage
-              onSelectSymbol={jumpToCompany}
-              onNavigate={(m) => setActiveModule(m as ModuleId)}
-            />
-          )}
-          {activeModule === "market" && (
-            <MarketPage dark={dark} onSelectCompany={jumpToCompany} />
-          )}
-          {activeModule === "company" && (
-            <CompanyPage
-              symbol={activeSymbol}
-              dark={dark}
-              onSelectSymbol={jumpToCompany}
-              onOpenReport={jumpToReport}
-            />
-          )}
-          {activeModule === "screener" && <ScreenerPage onSelectSymbol={jumpToCompany} />}
-          {activeModule === "factor-lab" && <FactorLabPage dark={dark} />}
-          {activeModule === "model-lab" && <ModelLabPage dark={dark} />}
-          {activeModule === "backtest" && <BacktestPage dark={dark} />}
-          {activeModule === "portfolio" && <PortfolioPage />}
-          {activeModule === "ai-research" && <AiResearchPage focusedReportId={focusedReportId} />}
-          {activeModule === "data-center" && <DataCenterPage />}
+        {/* Center Workspace with Tech Grid Backdrop & Smooth Module Transitions */}
+        <main className="aquila-grid-bg flex-1 overflow-y-auto">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={`${activeModule}-${activeModule === "company" ? activeSymbol : ""}`}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {activeModule === "dashboard" && (
+                <DashboardPage
+                  onSelectSymbol={jumpToCompany}
+                  onNavigate={(m) => setActiveModule(m as ModuleId)}
+                />
+              )}
+              {activeModule === "market" && (
+                <MarketPage dark={dark} onSelectCompany={jumpToCompany} />
+              )}
+              {activeModule === "company" && (
+                <CompanyPage
+                  symbol={activeSymbol}
+                  dark={dark}
+                  onSelectSymbol={jumpToCompany}
+                  onOpenReport={jumpToReport}
+                />
+              )}
+              {activeModule === "screener" && <ScreenerPage onSelectSymbol={jumpToCompany} />}
+              {activeModule === "factor-lab" && <FactorLabPage dark={dark} />}
+              {activeModule === "model-lab" && <ModelLabPage dark={dark} />}
+              {activeModule === "backtest" && <BacktestPage dark={dark} />}
+              {activeModule === "portfolio" && <PortfolioPage />}
+              {activeModule === "ai-research" && <AiResearchPage focusedReportId={focusedReportId} />}
+              {activeModule === "data-center" && <DataCenterPage />}
+            </motion.div>
+          </AnimatePresence>
         </main>
 
         {/* Right Collapsible Research Copilot & Evidence Drawer */}
-        {copilotOpen && (
-          <ResearchCopilotDrawer
-            activeSymbol={activeSymbol}
-            onClose={() => setCopilotOpen(false)}
-            onOpenFullReport={jumpToReport}
-          />
-        )}
+        <AnimatePresence>
+          {copilotOpen && (
+            <ResearchCopilotDrawer
+              activeSymbol={activeSymbol}
+              onClose={() => setCopilotOpen(false)}
+              onOpenFullReport={jumpToReport}
+            />
+          )}
+        </AnimatePresence>
       </div>
 
-      {/* Bottom Status Bar */}
-      <footer className="flex h-7 shrink-0 items-center justify-between border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+      {/* Precision Telemetry Status Footer */}
+      <footer className="flex h-7 shrink-0 items-center justify-between border-t border-border/80 bg-card/85 px-4 font-mono text-[10.5px] text-muted-foreground backdrop-blur-md">
         <div className="flex items-center gap-4">
-          <span>
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                health?.status === "ok"
+                  ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]"
+                  : "bg-rose-400"
+              }`}
+            />
             API:{" "}
             <strong className={health?.status === "ok" ? "text-emerald-400" : "text-rose-400"}>
               {health?.status === "ok" ? "CONNECTED" : "OFFLINE"}
             </strong>
           </span>
-          <span>DB Dialect: {health?.database?.dialect || "N/A"}</span>
+          <span className="hidden sm:inline">Engine: {health?.database?.dialect || "N/A"}</span>
           <span>
-            Bars: {health?.counts?.daily_bars ?? 0} · XBRL Facts: {health?.counts?.financial_facts ?? 0} · Gold Datasets: {health?.counts?.datasets ?? 0}
+            Bars: <strong className="text-foreground">{health?.counts?.daily_bars ?? 0}</strong> · XBRL Facts:{" "}
+            <strong className="text-foreground">{health?.counts?.financial_facts ?? 0}</strong> · Gold Datasets:{" "}
+            <strong className="text-foreground">{health?.counts?.datasets ?? 0}</strong>
           </span>
         </div>
         <div>AQUILA v1.0.0 · Local-First · Live Broker Execution Disabled</div>

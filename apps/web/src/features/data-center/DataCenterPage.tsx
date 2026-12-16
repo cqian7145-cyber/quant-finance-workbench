@@ -1,11 +1,18 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, Database, HardDrive, Layers, Play, Search } from "lucide-react";
+import { Badge } from "../../components/ui/Badge";
+import { Button } from "../../components/ui/Button";
+import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/Card";
+import { Input, Select } from "../../components/ui/Input";
+import { PageTransition, SectionHeader } from "../../components/ui/PageTransition";
 import { apiRequest } from "../../lib/api";
 
 export const DataCenterPage: React.FC = () => {
   const [overview, setOverview] = useState<any>(null);
   const [integrations, setIntegrations] = useState<any[]>([]);
-  const [symbolsInput, setSymbolsInput] = useState("MSFT,AAPL,NVDA,AMZN,GOOGL,META,JPM,LLY,XOM,WMT,SPY,QQQ");
+  const [symbolsInput, setSymbolsInput] = useState(
+    "MSFT,AAPL,NVDA,AMZN,GOOGL,META,JPM,LLY,XOM,WMT,SPY,QQQ"
+  );
   const [sourceScope, setSourceScope] = useState("all");
   const [datasetName, setDatasetName] = useState("us_core12_daily");
   const [ragQuery, setRagQuery] = useState("DCF valuation cost of capital");
@@ -64,251 +71,278 @@ export const DataCenterPage: React.FC = () => {
   const runRagSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ragQuery.trim()) return;
-    const res = await apiRequest<any>(`/api/v1/knowledge/search?q=${encodeURIComponent(ragQuery)}&top_k=4`);
+    const res = await apiRequest<any>(
+      `/api/v1/knowledge/search?q=${encodeURIComponent(ragQuery)}&top_k=4`
+    );
     setRagResults(res);
   };
 
   return (
-    <div className="space-y-5 p-5">
-      <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
-        <h1 className="text-xl font-semibold">Data Governance, Tool Integrations &amp; Obsidian Knowledge</h1>
-        <p className="text-xs text-slate-400">
-          Bronze / Silver / Gold Parquet data lake · Automated quality gates · Real-time 10-tool integration probe · Obsidian + LanceDB/BM25 RAG search
-        </p>
-      </div>
+    <PageTransition>
+      <SectionHeader
+        badge="BRONZE / SILVER / GOLD PARQUET LAKEHOUSE"
+        title="Data Governance, Tool Ecosystem & Knowledge RAG"
+        subtitle="Versioned Parquet manifests · Automated quality gates · Real-time 10-tool probe · Obsidian + LanceDB/Okapi-BM25 retrieval"
+      />
 
-      {/* Ingestion Job Launcher */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 space-y-3 text-xs">
-        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
-          <Database className="h-4 w-4 text-sky-400" /> Data Ingestion &amp; Gold Dataset Builder
-        </h2>
+      <Card className="p-4 space-y-3.5 text-xs">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <Database className="h-4 w-4 text-sky-400" /> Data Ingestion &amp; Gold Dataset Pipeline
+        </div>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
           <label className="space-y-1">
-            <span className="text-slate-400">Ingestion Scope</span>
-            <select
+            <span className="text-muted-foreground">Ingestion Scope</span>
+            <Select
               value={sourceScope}
               onChange={(e) => setSourceScope(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 font-mono"
+              className="font-mono"
             >
               <option value="all">ALL (SEC + FRED + Daily Bars + Gold Dataset)</option>
               <option value="sec_edgar">SEC EDGAR (Submissions &amp; XBRL Facts)</option>
               <option value="fred_alfred">FRED / ALFRED Macro Series</option>
               <option value="market_bars">Daily OHLCV Bars &amp; Corporate Actions</option>
-            </select>
+            </Select>
           </label>
           <label className="space-y-1 md:col-span-2">
-            <span className="text-slate-400">Symbols (Comma-separated)</span>
-            <input
-              type="text"
+            <span className="text-muted-foreground">Symbols (Comma-separated)</span>
+            <Input
               value={symbolsInput}
               onChange={(e) => setSymbolsInput(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-transparent px-2.5 py-1.5 font-mono uppercase"
+              className="font-mono uppercase"
             />
           </label>
           <label className="space-y-1">
-            <span className="text-slate-400">Gold Dataset Name</span>
-            <input
-              type="text"
+            <span className="text-muted-foreground">Gold Dataset Name</span>
+            <Input
               value={datasetName}
               onChange={(e) => setDatasetName(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-transparent px-2.5 py-1.5 font-mono"
+              className="font-mono"
             />
           </label>
         </div>
-        <div className="flex items-center justify-between">
-          <span className="font-mono text-[11px] text-slate-400">
-            Data Root: {overview?.storage_paths?.data_root} · Vault: {overview?.storage_paths?.obsidian_vault_path}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+          <span className="font-mono text-[11px] text-muted-foreground">
+            Lakehouse: {overview?.storage_paths?.data_root} · Vault: {overview?.storage_paths?.obsidian_vault_path}
           </span>
-          <button
-            onClick={triggerIngestion}
-            disabled={busy}
-            className="inline-flex items-center gap-1.5 rounded bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-          >
-            <Play className="h-3.5 w-3.5" /> {busy ? "Ingesting & Validating..." : "Run Ingestion Pipeline"}
-          </button>
+          <Button variant="primary" size="sm" loading={busy} onClick={triggerIngestion}>
+            <Play className="h-3.5 w-3.5" /> Run Ingestion Pipeline
+          </Button>
         </div>
-      </div>
+      </Card>
 
       {error && (
-        <div className="rounded border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">{error}</div>
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">
+          {error}
+        </div>
       )}
 
       {/* 10+1 External Tool Live Probe Matrix */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4">
-        <h2 className="mb-3 flex items-center gap-1.5 text-sm font-semibold">
-          <Layers className="h-4 w-4 text-emerald-400" /> Ten-Tool Ecosystem &amp; Knowledge Integration Verification
-        </h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-800 text-slate-400">
-              <tr>
-                <th className="py-1.5">Tool</th>
-                <th className="py-1.5">Priority</th>
-                <th className="py-1.5">Role in AQUILA</th>
-                <th className="py-1.5">Verified Status</th>
-                <th className="py-1.5">Detected Version</th>
-                <th className="py-1.5">Endpoint / Local Path</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {integrations.map((it) => (
-                <tr key={it.code}>
-                  <td className="py-2 font-semibold">{it.name}</td>
-                  <td className="py-2 font-mono">{it.priority}</td>
-                  <td className="py-2 text-slate-400">{it.role}</td>
-                  <td className="py-2 font-mono">
-                    <span
-                      className={`rounded px-2 py-0.5 text-[11px] ${
-                        it.status === "AVAILABLE"
-                          ? "bg-emerald-500/15 text-emerald-400"
-                          : it.status === "INSTALLED_NOT_VERIFIED"
-                          ? "bg-amber-500/15 text-amber-400"
-                          : "bg-slate-700 text-slate-300"
-                      }`}
-                    >
-                      {it.status}
-                    </span>
-                  </td>
-                  <td className="py-2 font-mono text-[11px]">{it.version || "—"}</td>
-                  <td className="py-2 font-mono text-[11px] text-slate-400">{it.endpoint_or_path}</td>
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <Layers className="h-4 w-4 text-emerald-400" />
+            <span>Ten-Tool Ecosystem &amp; Knowledge Integration Verification</span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto">
+            <table className="aquila-table">
+              <thead>
+                <tr>
+                  <th>Tool</th>
+                  <th>Priority</th>
+                  <th>Role in AQUILA</th>
+                  <th>Verified Status</th>
+                  <th>Detected Version</th>
+                  <th>Endpoint / Local Path</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+              </thead>
+              <tbody>
+                {integrations.map((it) => (
+                  <tr key={it.code}>
+                    <td className="font-semibold text-foreground">{it.name}</td>
+                    <td>
+                      <Badge variant={it.priority === "P0" ? "cyan" : "outline"}>
+                        {it.priority}
+                      </Badge>
+                    </td>
+                    <td className="text-muted-foreground">{it.role}</td>
+                    <td>
+                      <Badge
+                        variant={
+                          it.status === "AVAILABLE"
+                            ? "emerald"
+                            : it.status === "INSTALLED_NOT_VERIFIED"
+                            ? "amber"
+                            : "secondary"
+                        }
+                        pulse={it.status === "AVAILABLE"}
+                      >
+                        {it.status}
+                      </Badge>
+                    </td>
+                    <td className="font-mono text-[11px]">{it.version || "—"}</td>
+                    <td className="font-mono text-[11px] text-muted-foreground">
+                      {it.endpoint_or_path}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Gold Datasets (DuckDB) & Obsidian RAG Search */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 space-y-3 text-xs">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-            <HardDrive className="h-4 w-4 text-sky-400" /> Versioned Gold Parquet Datasets (DuckDB Analytics)
-          </h3>
-          <div className="space-y-2">
-            {(overview?.datasets || []).map((d: any) => (
-              <div
-                key={d.dataset_id}
-                className="flex items-center justify-between rounded border border-slate-800 p-2.5"
-              >
-                <div>
-                  <div className="font-mono font-bold text-sky-400">
-                    {d.name} · {d.version}
-                  </div>
-                  <div className="font-mono text-[11px] text-slate-400">
-                    Rows: {d.row_count} · Symbols: {d.security_count} · {d.date_start} → {d.date_end}
-                  </div>
-                </div>
-                <button
-                  onClick={() => inspectDatasetDuckDb(d.dataset_id)}
-                  className="rounded border border-sky-500/50 px-2.5 py-1 text-[11px] text-sky-400 hover:bg-sky-500/10"
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <HardDrive className="h-4 w-4 text-sky-400" />
+              <span>Versioned Gold Parquet Datasets (DuckDB Analytics)</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs">
+            <div className="space-y-2">
+              {(overview?.datasets || []).map((d: any) => (
+                <div
+                  key={d.dataset_id}
+                  className="flex items-center justify-between rounded-xl border border-border/80 bg-background/50 p-3"
                 >
-                  DuckDB Scan
-                </button>
-              </div>
-            ))}
-          </div>
-
-          {duckSummary && (
-            <div className="rounded bg-slate-100 dark:bg-slate-800/60 p-3">
-              <div className="mb-1 font-mono text-[11px] font-semibold">
-                DuckDB Zero-Copy Scan ({duckSummary.version}):
-              </div>
-              <div className="max-h-40 overflow-auto">
-                <table className="w-full font-mono text-[11px]">
-                  <thead>
-                    <tr className="text-slate-400">
-                      <th className="text-left">Sym</th>
-                      <th className="text-right">Bars</th>
-                      <th className="text-right">First</th>
-                      <th className="text-right">Last</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(duckSummary.duckdb_symbol_summary || []).map((r: any) => (
-                      <tr key={r.symbol}>
-                        <td className="text-sky-400">{r.symbol}</td>
-                        <td className="text-right">{r.bar_count}</td>
-                        <td className="text-right">{r.first_date}</td>
-                        <td className="text-right">{r.last_date}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 space-y-3 text-xs">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-            <Search className="h-4 w-4 text-purple-400" /> Obsidian + Local LanceDB / BM25 Knowledge Retrieval
-          </h3>
-          <p className="text-[11px] text-slate-400">
-            Strictly read-only document search over `D:\Economics-Finance`. Never substitutes for SQL numerical queries.
-          </p>
-          <form onSubmit={runRagSearch} className="flex gap-2">
-            <input
-              type="text"
-              value={ragQuery}
-              onChange={(e) => setRagQuery(e.target.value)}
-              placeholder="Search local finance notes & textbooks..."
-              className="flex-1 rounded border border-slate-700 bg-transparent px-2.5 py-1.5"
-            />
-            <button
-              type="submit"
-              className="rounded bg-purple-600 px-3 py-1.5 font-medium text-white hover:bg-purple-500"
-            >
-              Search RAG
-            </button>
-          </form>
-
-          {ragResults && (
-            <div className="space-y-2 max-h-52 overflow-auto">
-              <div className="font-mono text-[10px] text-slate-400">Engine: {ragResults.engine}</div>
-              {(ragResults.results || []).map((hit: any, i: number) => (
-                <div key={i} className="rounded border border-slate-800 p-2.5 text-[11px]">
-                  <div className="font-mono text-[10px] text-sky-400">{hit.source}</div>
-                  <pre className="mt-1 whitespace-pre-wrap font-sans text-slate-300">{hit.snippet}</pre>
+                  <div>
+                    <div className="font-mono font-bold text-sky-400">
+                      {d.name} · {d.version}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                      Rows: {d.row_count} · Symbols: {d.security_count} · {d.date_start} → {d.date_end}
+                    </div>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => inspectDatasetDuckDb(d.dataset_id)}
+                  >
+                    DuckDB Scan
+                  </Button>
                 </div>
               ))}
-              {!ragResults.results?.length && (
-                <div className="text-slate-400">No matching document passages found.</div>
-              )}
             </div>
-          )}
-        </div>
+
+            {duckSummary && (
+              <div className="rounded-xl border border-sky-500/25 bg-sky-500/[0.05] p-3">
+                <div className="mb-1.5 font-mono text-[11px] font-semibold text-sky-400">
+                  DuckDB Zero-Copy Scan ({duckSummary.version}):
+                </div>
+                <div className="max-h-44 overflow-auto">
+                  <table className="aquila-table font-mono text-[11px]">
+                    <thead>
+                      <tr>
+                        <th>Sym</th>
+                        <th className="text-right">Bars</th>
+                        <th className="text-right">First</th>
+                        <th className="text-right">Last</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(duckSummary.duckdb_symbol_summary || []).map((r: any) => (
+                        <tr key={r.symbol}>
+                          <td className="font-bold text-sky-400">{r.symbol}</td>
+                          <td className="text-right">{r.bar_count}</td>
+                          <td className="text-right">{r.first_date}</td>
+                          <td className="text-right">{r.last_date}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <Search className="h-4 w-4 text-purple-400" />
+              <span>Obsidian + Local LanceDB / BM25 Knowledge Retrieval</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs">
+            <p className="text-[11px] text-muted-foreground">
+              Strictly read-only document search over `D:\Economics-Finance`. Never substitutes for SQL numerical queries.
+            </p>
+            <form onSubmit={runRagSearch} className="flex gap-2">
+              <Input
+                value={ragQuery}
+                onChange={(e) => setRagQuery(e.target.value)}
+                placeholder="Search local finance notes & textbooks..."
+              />
+              <Button type="submit" variant="purple" size="sm">
+                Search RAG
+              </Button>
+            </form>
+
+            {ragResults && (
+              <div className="max-h-56 overflow-auto space-y-2">
+                <Badge variant="purple">Engine: {ragResults.engine}</Badge>
+                {(ragResults.results || []).map((hit: any, i: number) => (
+                  <div key={i} className="rounded-xl border border-border/80 bg-background/50 p-3 text-[11px]">
+                    <div className="font-mono text-[10px] text-sky-400">{hit.source}</div>
+                    <pre className="mt-1.5 whitespace-pre-wrap font-sans leading-relaxed text-muted-foreground">
+                      {hit.snippet}
+                    </pre>
+                  </div>
+                ))}
+                {!ragResults.results?.length && (
+                  <div className="text-muted-foreground">No matching document passages found.</div>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       {/* Data Quality Audit Trail */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4">
-        <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold">
-          <CheckCircle2 className="h-4 w-4 text-emerald-400" /> Automated Data Quality Checks (`system.quality_checks`)
-        </h3>
-        <div className="max-h-56 overflow-auto">
-          <table className="w-full text-left font-mono text-[11px]">
-            <thead className="border-b border-slate-800 text-slate-400">
-              <tr>
-                <th className="py-1">Check Rule</th>
-                <th className="py-1">Status</th>
-                <th className="py-1 text-right">Checked Rows</th>
-                <th className="py-1 text-right">Failed Rows</th>
-                <th className="py-1 text-right">Timestamp (UTC)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/50">
-              {(overview?.quality_checks || []).slice(0, 25).map((c: any) => (
-                <tr key={c.check_id}>
-                  <td className="py-1">{c.check_name}</td>
-                  <td className={c.status === "PASSED" ? "text-emerald-400" : "text-amber-400"}>{c.status}</td>
-                  <td className="py-1 text-right">{c.checked_rows}</td>
-                  <td className="py-1 text-right">{c.failed_rows}</td>
-                  <td className="py-1 text-right text-slate-400">{c.checked_at?.slice(0, 19).replace("T", " ")}Z</td>
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            <span>Automated Data Quality Checks (`system.quality_checks`)</span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="max-h-56 overflow-auto">
+            <table className="aquila-table font-mono text-[11px]">
+              <thead>
+                <tr>
+                  <th>Check Rule</th>
+                  <th>Status</th>
+                  <th className="text-right">Checked Rows</th>
+                  <th className="text-right">Failed Rows</th>
+                  <th className="text-right">Timestamp (UTC)</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+              </thead>
+              <tbody>
+                {(overview?.quality_checks || []).slice(0, 25).map((c: any) => (
+                  <tr key={c.check_id}>
+                    <td className="font-medium text-foreground">{c.check_name}</td>
+                    <td>
+                      <Badge variant={c.status === "PASSED" ? "emerald" : "amber"}>
+                        {c.status}
+                      </Badge>
+                    </td>
+                    <td className="text-right">{c.checked_rows}</td>
+                    <td className="text-right">{c.failed_rows}</td>
+                    <td className="text-right text-muted-foreground">
+                      {c.checked_at?.slice(0, 19).replace("T", " ")}Z
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+    </PageTransition>
   );
 };

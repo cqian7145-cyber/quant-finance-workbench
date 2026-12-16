@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { Cpu, Play } from "lucide-react";
+import { motion } from "framer-motion";
+import { Cpu, Play, ShieldCheck } from "lucide-react";
 import { EChartBox } from "../../components/EChartBox";
+import { Badge } from "../../components/ui/Badge";
+import { Button } from "../../components/ui/Button";
+import { Card, CardContent, CardHeader, CardTitle, SpotlightCard } from "../../components/ui/Card";
+import { Input, Select } from "../../components/ui/Input";
+import { PageTransition, SectionHeader } from "../../components/ui/PageTransition";
 import { apiRequest } from "../../lib/api";
 import { fmtNumber } from "../../lib/format";
 
@@ -97,7 +103,7 @@ export const ModelLabPage: React.FC<{ dark: boolean }> = ({ dark }) => {
       await loadAll();
     } catch (e: any) {
       setError(e.message);
-      await loadAll(); // Refresh to show preserved FAILED experiment if any
+      await loadAll();
     } finally {
       setBusy(false);
     }
@@ -105,8 +111,11 @@ export const ModelLabPage: React.FC<{ dark: boolean }> = ({ dark }) => {
 
   const impOption = {
     tooltip: { trigger: "axis" as const },
-    grid: { left: 130, right: 24, top: 16, bottom: 24 },
-    xAxis: { type: "value" as const },
+    grid: { left: 132, right: 24, top: 14, bottom: 22 },
+    xAxis: {
+      type: "value" as const,
+      splitLine: { lineStyle: { color: "rgba(148,163,184,0.08)", type: "dashed" as const } },
+    },
     yAxis: {
       type: "category" as const,
       data: [...(activeExp?.feature_importance || [])].reverse().map((x: any) => x.feature),
@@ -114,87 +123,94 @@ export const ModelLabPage: React.FC<{ dark: boolean }> = ({ dark }) => {
     series: [
       {
         type: "bar" as const,
+        barMaxWidth: 20,
         data: [...(activeExp?.feature_importance || [])].reverse().map((x: any) => x.importance),
-        itemStyle: { color: "#38bdf8" },
+        itemStyle: {
+          borderRadius: [0, 4, 4, 0],
+          color: {
+            type: "linear" as const,
+            x: 0,
+            y: 0,
+            x2: 1,
+            y2: 0,
+            colorStops: [
+              { offset: 0, color: "#0284c7" },
+              { offset: 1, color: "#38bdf8" },
+            ],
+          },
+        },
       },
     ],
   };
 
   return (
-    <div className="space-y-5 p-5">
-      <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
-        <h1 className="text-xl font-semibold">Model Lab — Chronological ML &amp; Isolated Qlib Worker</h1>
-        <p className="text-xs text-slate-400">
-          Strict chronological Train → Valid → Test splits with Purge &amp; Embargo label isolation · Train-only scaling/imputation · Preserves failed experiments
-        </p>
-      </div>
+    <PageTransition>
+      <SectionHeader
+        badge="ISOLATED QLIB & CHRONOLOGICAL ML ENGINE"
+        title="Model Lab — Purged Splits & Feature Attribution"
+        subtitle="Strict chronological Train → Valid → Test splits with Purge & Embargo label isolation · Train-only scaling/imputation · Preserves failed runs"
+      />
 
-      {/* Experiment Configuration */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 space-y-3 text-xs">
+      <Card className="p-4 space-y-4 text-xs">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
           <label className="space-y-1">
-            <span className="text-slate-400">Experiment Name</span>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-transparent px-2.5 py-1.5"
-            />
+            <span className="text-muted-foreground">Experiment Name</span>
+            <Input value={name} onChange={(e) => setName(e.target.value)} />
           </label>
 
           <label className="space-y-1">
-            <span className="text-slate-400">Dataset</span>
-            <select
+            <span className="text-muted-foreground">Dataset</span>
+            <Select
               value={datasetId}
               onChange={(e) => setDatasetId(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 font-mono"
+              className="font-mono"
             >
               {datasets.map((d) => (
                 <option key={d.dataset_id} value={d.dataset_id}>
                   {d.name} ({d.version})
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
 
           <label className="space-y-1">
-            <span className="text-slate-400">V1 Model Architecture</span>
-            <select
+            <span className="text-muted-foreground">V1 Model Architecture</span>
+            <Select
               value={modelType}
               onChange={(e) => setModelType(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 font-mono"
+              className="font-mono"
             >
               <option value="lightgbm">LightGBM (Isolated Qlib Conda Worker)</option>
               <option value="ridge">Ridge Regression (L2)</option>
               <option value="linear">Linear Regression (OLS)</option>
               <option value="baseline_equal">Baseline (Equal Z-Score Composite)</option>
-            </select>
+            </Select>
           </label>
 
           <div className="grid grid-cols-2 gap-2">
             <label className="space-y-1">
-              <span className="text-slate-400">Horizon (D)</span>
-              <input
+              <span className="text-muted-foreground">Horizon (D)</span>
+              <Input
                 type="number"
                 value={horizon}
                 onChange={(e) => setHorizon(Number(e.target.value))}
-                className="w-full rounded border border-slate-700 bg-transparent px-2 py-1.5 font-mono"
+                className="font-mono"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-slate-400">Seed</span>
-              <input
+              <span className="text-muted-foreground">Seed</span>
+              <Input
                 type="number"
                 value={seed}
                 onChange={(e) => setSeed(Number(e.target.value))}
-                className="w-full rounded border border-slate-700 bg-transparent px-2 py-1.5 font-mono"
+                className="font-mono"
               />
             </label>
           </div>
         </div>
 
-        {/* Chronological Split Dates */}
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
+        {/* Chronological Split Timeline */}
+        <div className="grid grid-cols-2 gap-2.5 md:grid-cols-6">
           {[
             ["Train Start", trainStart, setTrainStart],
             ["Train End", trainEnd, setTrainEnd],
@@ -204,136 +220,175 @@ export const ModelLabPage: React.FC<{ dark: boolean }> = ({ dark }) => {
             ["Test End (OOS)", testEnd, setTestEnd],
           ].map(([lbl, val, setter]: any) => (
             <label key={lbl} className="space-y-1">
-              <span className="text-[11px] text-slate-400">{lbl}</span>
-              <input
+              <span className="text-[11px] text-muted-foreground">{lbl}</span>
+              <Input
                 type="date"
                 value={val}
                 onChange={(e) => setter(e.target.value)}
-                className="w-full rounded border border-slate-700 bg-transparent px-2 py-1 font-mono text-[11px]"
+                className="font-mono text-[11px]"
               />
             </label>
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
           <div className="flex flex-wrap gap-1.5">
-            {ALL_FEATURES.map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => toggleFeature(f)}
-                className={`rounded px-2 py-1 font-mono text-[11px] ${
-                  features.includes(f)
-                    ? "bg-sky-600 text-white"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-400"
-                }`}
-              >
-                {f}
-              </button>
-            ))}
+            {ALL_FEATURES.map((f) => {
+              const selected = features.includes(f);
+              return (
+                <motion.button
+                  whileTap={{ scale: 0.95 }}
+                  key={f}
+                  type="button"
+                  onClick={() => toggleFeature(f)}
+                  className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] transition ${
+                    selected
+                      ? "border-sky-400/50 bg-sky-500/15 text-sky-400 shadow-[0_0_12px_-4px_rgba(56,189,248,0.45)]"
+                      : "border-border bg-muted/40 text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {f}
+                </motion.button>
+              );
+            })}
           </div>
 
-          <button
+          <Button
+            variant="primary"
+            size="sm"
+            loading={busy}
+            disabled={!datasetId || features.length === 0}
             onClick={trainModel}
-            disabled={busy || !datasetId}
-            className="inline-flex items-center gap-1.5 rounded bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-500 disabled:opacity-50"
           >
-            <Play className="h-3.5 w-3.5" /> {busy ? "Training Worker..." : "Run Experiment"}
-          </button>
+            <Play className="h-3.5 w-3.5" /> Run Experiment
+          </Button>
         </div>
-      </div>
+      </Card>
 
       {error && (
-        <div className="rounded border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">{error}</div>
-      )}
-
-      {/* Selected Experiment Results */}
-      {activeExp && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 space-y-3 lg:col-span-7 text-xs">
-            <div className="flex items-center justify-between">
-              <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-                <Cpu className="h-4 w-4 text-sky-400" /> {activeExp.name}
-              </h3>
-              <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] text-emerald-400">
-                Engine: {activeExp.engine} · {activeExp.status}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 font-mono">
-              {(["train", "valid", "test"] as const).map((sp) => {
-                const m = activeExp.metrics?.[sp] || {};
-                return (
-                  <div key={sp} className="rounded border border-slate-800 p-2.5">
-                    <div className="text-[11px] uppercase text-slate-400">{sp} Split</div>
-                    <div className="mt-1 text-sm font-bold text-sky-400">IC: {fmtNumber(m.ic_mean, 4)}</div>
-                    <div>Rank IC: {fmtNumber(m.rank_ic_mean, 4)}</div>
-                    <div className="text-[11px] text-slate-400">
-                      RMSE: {fmtNumber(m.rmse, 4)} · Rows: {m.rows ?? 0}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="rounded bg-slate-100 dark:bg-slate-800/60 p-2.5 font-mono text-[11px] text-slate-300 space-y-1">
-              <div>
-                Purge/Embargo Audit: Purged Train={activeExp.metrics?.split_audit?.purged_train_rows ?? 0} rows · Purged/Embargoed Valid={activeExp.metrics?.split_audit?.purged_or_embargoed_valid_rows ?? 0} rows · Leakage-Free={String(activeExp.metrics?.split_audit?.leakage_free ?? true)}
-              </div>
-              <div>
-                Seed={activeExp.random_seed} · Commit={activeExp.code_commit} · EnvHash={activeExp.environment_lock_hash}
-              </div>
-              {activeExp.metrics?.worker_runtime && (
-                <div className="text-emerald-400">
-                  Isolated Qlib Worker Verified: pyqlib=={activeExp.metrics.worker_runtime.qlib_version}, lightgbm=={activeExp.metrics.worker_runtime.lightgbm_version}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 lg:col-span-5">
-            <div className="mb-1 text-xs font-semibold">Normalized Feature Importance</div>
-            <EChartBox option={impOption} height={240} dark={dark} />
-          </div>
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">
+          {error}
         </div>
       )}
 
-      {/* Experiment Registry Table */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4">
-        <h3 className="mb-2 text-xs font-semibold">Experiment Registry (Includes Failed Runs for Auditability)</h3>
-        <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-800 text-slate-400">
-            <tr>
-              <th className="py-1.5">Name</th>
-              <th className="py-1.5">Engine / Model</th>
-              <th className="py-1.5">Status</th>
-              <th className="py-1.5 text-right">Valid IC</th>
-              <th className="py-1.5 text-right">OOS Test IC</th>
-              <th className="py-1.5 text-right">OOS Rank IC</th>
-              <th className="py-1.5 text-right">Seed</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/60 font-mono">
-            {experiments.map((e) => (
-              <tr
-                key={e.experiment_id}
-                onClick={() => setActiveExp(e)}
-                className="cursor-pointer hover:bg-slate-800/40"
-              >
-                <td className="py-1.5 font-sans font-medium text-sky-400">{e.name}</td>
-                <td className="py-1.5">
-                  {e.engine} / {e.model_type}
-                </td>
-                <td className="py-1.5">{e.status}</td>
-                <td className="py-1.5 text-right">{fmtNumber(e.metrics?.valid?.ic_mean, 4)}</td>
-                <td className="py-1.5 text-right font-bold">{fmtNumber(e.metrics?.test?.ic_mean, 4)}</td>
-                <td className="py-1.5 text-right">{fmtNumber(e.metrics?.test?.rank_ic_mean, 4)}</td>
-                <td className="py-1.5 text-right">{e.random_seed}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+      {activeExp && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <Card className="lg:col-span-7">
+            <CardHeader className="flex-row items-center justify-between space-y-0">
+              <CardTitle>
+                <Cpu className="h-4 w-4 text-sky-400" />
+                <span>{activeExp.name}</span>
+              </CardTitle>
+              <Badge variant={activeExp.status === "SUCCEEDED" ? "emerald" : "rose"} pulse={activeExp.status === "SUCCEEDED"}>
+                {activeExp.engine} · {activeExp.status}
+              </Badge>
+            </CardHeader>
+            <CardContent className="space-y-3.5 text-xs">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 font-mono">
+                {(["train", "valid", "test"] as const).map((sp) => {
+                  const m = activeExp.metrics?.[sp] || {};
+                  return (
+                    <SpotlightCard
+                      key={sp}
+                      className={`p-3.5 bg-background/50 ${
+                        sp === "test" ? "border-sky-500/35" : ""
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[10.5px] uppercase text-muted-foreground">
+                        <span>{sp} Split</span>
+                        {sp === "test" && <Badge variant="cyan">OOS</Badge>}
+                      </div>
+                      <div className="mt-1.5 text-base font-bold text-sky-400">
+                        IC: {fmtNumber(m.ic_mean, 4)}
+                      </div>
+                      <div className="text-foreground/90">Rank IC: {fmtNumber(m.rank_ic_mean, 4)}</div>
+                      <div className="mt-1 text-[10.5px] text-muted-foreground">
+                        RMSE: {fmtNumber(m.rmse, 4)} · N={m.rows ?? 0}
+                      </div>
+                    </SpotlightCard>
+                  );
+                })}
+              </div>
+
+              <div className="rounded-xl border border-border/60 bg-muted/40 p-3 font-mono text-[11px] space-y-1.5">
+                <div className="flex items-center gap-1.5 text-emerald-400 font-semibold">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Leakage-Free Purge/Embargo Verification: {String(activeExp.metrics?.split_audit?.leakage_free ?? true)}
+                </div>
+                <div className="text-muted-foreground">
+                  Purged Train Rows: <strong className="text-foreground">{activeExp.metrics?.split_audit?.purged_train_rows ?? 0}</strong> · Purged/Embargoed Valid Rows:{" "}
+                  <strong className="text-foreground">{activeExp.metrics?.split_audit?.purged_or_embargoed_valid_rows ?? 0}</strong>
+                </div>
+                <div className="text-muted-foreground">
+                  Seed={activeExp.random_seed} · Commit={activeExp.code_commit} · EnvLock={activeExp.environment_lock_hash}
+                </div>
+                {activeExp.metrics?.worker_runtime && (
+                  <div className="text-sky-400">
+                    Isolated Conda Subprocess: pyqlib=={activeExp.metrics.worker_runtime.qlib_version}, lightgbm=={activeExp.metrics.worker_runtime.lightgbm_version}
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="lg:col-span-5">
+            <CardHeader>
+              <CardTitle>Normalized Feature Importance</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <EChartBox option={impOption} height={245} dark={dark} />
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Experiment Registry (Failed Runs Preserved for Research Auditability)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto">
+            <table className="aquila-table font-mono">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Engine / Model</th>
+                  <th>Status</th>
+                  <th className="text-right">Valid IC</th>
+                  <th className="text-right">OOS Test IC</th>
+                  <th className="text-right">OOS Rank IC</th>
+                  <th className="text-right">Seed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {experiments.map((e) => (
+                  <tr
+                    key={e.experiment_id}
+                    onClick={() => setActiveExp(e)}
+                    className="cursor-pointer"
+                  >
+                    <td className="font-sans font-medium text-sky-400">{e.name}</td>
+                    <td>
+                      {e.engine} / {e.model_type}
+                    </td>
+                    <td>
+                      <Badge variant={e.status === "SUCCEEDED" ? "emerald" : "rose"}>
+                        {e.status}
+                      </Badge>
+                    </td>
+                    <td className="text-right">{fmtNumber(e.metrics?.valid?.ic_mean, 4)}</td>
+                    <td className="text-right font-bold text-foreground">
+                      {fmtNumber(e.metrics?.test?.ic_mean, 4)}
+                    </td>
+                    <td className="text-right">{fmtNumber(e.metrics?.test?.rank_ic_mean, 4)}</td>
+                    <td className="text-right text-muted-foreground">{e.random_seed}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+    </PageTransition>
   );
 };

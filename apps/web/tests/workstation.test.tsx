@@ -1,10 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { App, PRIMARY_NAV } from "../src/app/App";
 import { fmtCurrency, fmtNumber, fmtPercent } from "../src/lib/format";
 
-describe("AQUILA Workstation UI & Formatting Safeguards", () => {
+describe("AQUILA Workstation UI, Motion & Formatting Safeguards", () => {
   beforeEach(() => {
     vi.stubGlobal(
       "fetch",
@@ -28,6 +28,7 @@ describe("AQUILA Workstation UI & Formatting Safeguards", () => {
           recent_jobs: [],
           recent_backtests: [],
           reports: [],
+          results: [{ security_id: "1", symbol: "MSFT", company_name: "Microsoft Corporation", exchange_code: "NASDAQ", cik: "0000789019" }],
         }),
       })
     );
@@ -49,5 +50,12 @@ describe("AQUILA Workstation UI & Formatting Safeguards", () => {
       expect(screen.getByText(mod.label)).toBeInTheDocument();
     }
     expect(screen.getByText(/Live Broker Execution Disabled/i)).toBeInTheDocument();
+  });
+
+  it("opens global Command Palette modal on Ctrl+K shortcut", async () => {
+    render(<App />);
+    await screen.findByText(/Research Overview Dashboard/i);
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(await screen.findByRole("dialog", { name: /Global Workstation Command Palette/i })).toBeInTheDocument();
   });
 });

@@ -8,7 +8,7 @@
 ## 1. 核心架构与工程特性
 
 - **模块化单体 + 隔离计算 Worker（Modular Monolith + Isolated Workers）：**
-  - **前端工作台（`apps/web`）：** React 18 + TypeScript + Vite + Tailwind CSS + **TradingView Lightweight Charts**（K 线 / 均线 / 成交量，含官方署名）+ **Apache ECharts**（IC 序列、分层收益、相关性矩阵、净值与水下回撤曲线）。覆盖 10 个一级模块与可折叠右侧 Research Copilot 证据抽屉。
+  - **前端工作台（`apps/web`）：** React 18 + TypeScript + Vite + Tailwind CSS（`shadcn/ui` 语义设计令牌 + 深空微网格与聚光卡片）+ **Framer Motion**（`layoutId` 弹簧滑动标签栏、页面过渡动效、`Ctrl+K` / `⌘K` 全局命令面板）+ **TradingView Lightweight Charts**（带实时十字准星 OHLCV HUD、时间周期切换与官方署名）+ **Apache ECharts**（玻璃拟态提示框、IC 序列、分层收益、相关性矩阵、净值与水下回撤曲线）。覆盖 10 个一级模块与可折叠右侧 Research Copilot 证据抽屉。
   - **后端主服务（`apps/api`）：** FastAPI + SQLAlchemy 2 + Alembic（三阶段拆分迁移，`reference` / `market` / `research` / `ai` / `system` / `mart` 六层逻辑 Schema）+ **DuckDB**（零拷贝 Parquet 分析扫描）。支持 PostgreSQL 主库与本地零配置 SQLite (`schema_translate_map`) 自动无缝降级。
   - **三层本地数据湖（`data/`）：** Bronze（原始报文与 SHA-256 校验）→ Silver（标准化 `security_id`、UTC/纽约时区、复权与公司行动 Parquet）→ Gold（带版本 Manifest 的研究数据集与特征矩阵）。
   - **严格防偏差量化引擎：**

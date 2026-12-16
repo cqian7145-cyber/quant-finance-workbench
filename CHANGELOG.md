@@ -2,6 +2,15 @@
 
 All notable changes to the **AQUILA** workstation are documented in this file.
 
+## [1.1.0] - 2026-12-17
+
+### Changed & Enhanced
+- **shadcn/ui & Framer Motion High-Tech UI Overhaul (`apps/web`):**
+  - Added authentic `shadcn/ui` HSL CSS design tokens (obsidian dark carbon + crisp daylight theme), micro-grid radial spotlight backdrop, top specular hairlines, and strict `tabular-nums` monospace alignment.
+  - Built reusable `shadcn/ui` + Motion primitives (`SpotlightCard` with cursor-tracking radial aura, `StatCard`, pulsing `Badge`, tactile `Button`, `Input`/`Select`/`Textarea`, `AnimatedTabs` with `layoutId` spring physics, `PageTransition`, and shimmer `Skeleton`).
+  - Added global `Ctrl+K` / `⌘K` `CommandPalette` modal for instant keyboard navigation across US equities, historical tickers, SEC CIKs, and all 10 workstation modules.
+  - Upgraded `CandlestickChart` with live crosshair OHLCV/SMA HUD bar and `3M`/`6M`/`1Y`/`ALL` timeframe switches, plus glassmorphic `EChartBox` tooltips.
+
 ## [1.0.0] - 2026-12-17
 
 ### Added

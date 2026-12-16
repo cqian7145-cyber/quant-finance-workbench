@@ -1,6 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { AlertCircle, LineChart, Play } from "lucide-react";
 import { EChartBox } from "../../components/EChartBox";
+import { AnimatedTabs } from "../../components/ui/AnimatedTabs";
+import { Badge } from "../../components/ui/Badge";
+import { Button } from "../../components/ui/Button";
+import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/Card";
+import { Input, Select } from "../../components/ui/Input";
+import { PageTransition, SectionHeader } from "../../components/ui/PageTransition";
+import { StatCard } from "../../components/ui/StatCard";
 import { apiRequest } from "../../lib/api";
 import { fmtCurrency, fmtNumber, fmtPercent, gainColorClass } from "../../lib/format";
 
@@ -93,39 +100,47 @@ export const BacktestPage: React.FC<{ dark: boolean }> = ({ dark }) => {
   const equityOption = {
     tooltip: { trigger: "axis" as const },
     legend: { data: ["Strategy Net NAV", `${detail?.benchmark_symbol || "SPY"} Benchmark`], top: 0 },
-    grid: { left: 56, right: 20, top: 30, bottom: 28 },
+    grid: { left: 60, right: 20, top: 32, bottom: 28 },
     xAxis: { type: "category" as const, data: daily.map((d: any) => d.date) },
-    yAxis: { type: "value" as const, scale: true },
+    yAxis: {
+      type: "value" as const,
+      scale: true,
+      splitLine: { lineStyle: { color: "rgba(148,163,184,0.08)", type: "dashed" as const } },
+    },
     series: [
       {
         name: "Strategy Net NAV",
         type: "line" as const,
         showSymbol: false,
         data: daily.map((d: any) => d.equity_value),
-        lineStyle: { color: "#10b981", width: 2 },
+        lineStyle: { color: "#10b981", width: 2.2 },
+        areaStyle: { color: "rgba(16,185,129,0.09)" },
       },
       {
         name: `${detail?.benchmark_symbol || "SPY"} Benchmark`,
         type: "line" as const,
         showSymbol: false,
         data: daily.map((d: any) => d.benchmark_value),
-        lineStyle: { color: "#94a3b8", width: 1.5, type: "dashed" as const },
+        lineStyle: { color: "#94a3b8", width: 1.6, type: "dashed" as const },
       },
     ],
   };
 
   const ddOption = {
     tooltip: { trigger: "axis" as const },
-    grid: { left: 56, right: 20, top: 18, bottom: 26 },
+    grid: { left: 60, right: 20, top: 16, bottom: 26 },
     xAxis: { type: "category" as const, data: daily.map((d: any) => d.date) },
-    yAxis: { type: "value" as const },
+    yAxis: {
+      type: "value" as const,
+      splitLine: { lineStyle: { color: "rgba(148,163,184,0.08)", type: "dashed" as const } },
+    },
     series: [
       {
         name: "Drawdown (%)",
         type: "line" as const,
         showSymbol: false,
         areaStyle: { color: "rgba(244,63,94,0.22)" },
-        lineStyle: { color: "#f43f5e", width: 1.5 },
+        lineStyle: { color: "#f43f5e", width: 1.6 },
         data: daily.map((d: any) => Number(((d.drawdown || 0) * 100).toFixed(2))),
       },
     ],
@@ -134,275 +149,317 @@ export const BacktestPage: React.FC<{ dark: boolean }> = ({ dark }) => {
   const m = detail?.metrics || {};
 
   return (
-    <div className="space-y-5 p-5">
-      <div className="border-b border-slate-200 dark:border-slate-800 pb-4">
-        <h1 className="text-xl font-semibold">Historical Backtest Lab — Cost-Aware Next-Open Simulation</h1>
-        <p className="text-xs text-slate-400">
-          Signal computed at close t → Fills strictly at t+1 market open (`next_open`) with commission &amp; adverse slippage · Historical backtest ≠ future return
-        </p>
-      </div>
+    <PageTransition>
+      <SectionHeader
+        badge="COST-AWARE HISTORICAL EXECUTION ENGINE"
+        title="Strategy Backtest Lab — Next-Open Simulation"
+        subtitle="Signals generated at close t execute strictly at t+1 open (`next_open`) with commission & adverse slippage · Historical backtest ≠ future performance"
+      />
 
-      {/* Config */}
-      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 space-y-3 text-xs">
+      <Card className="p-4 space-y-4 text-xs">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
           <label className="space-y-1">
-            <span className="text-slate-400">Backtest Name</span>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-transparent px-2.5 py-1.5"
-            />
+            <span className="text-muted-foreground">Backtest Name</span>
+            <Input value={name} onChange={(e) => setName(e.target.value)} />
           </label>
+
           <label className="space-y-1">
-            <span className="text-slate-400">Dataset</span>
-            <select
+            <span className="text-muted-foreground">Dataset</span>
+            <Select
               value={datasetId}
               onChange={(e) => setDatasetId(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 font-mono"
+              className="font-mono"
             >
               {datasets.map((d) => (
                 <option key={d.dataset_id} value={d.dataset_id}>
                   {d.name} ({d.version})
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
 
-          <label className="space-y-1">
-            <span className="text-slate-400">Signal Source</span>
-            <select
-              value={signalSource}
-              onChange={(e) => setSignalSource(e.target.value as any)}
-              className="w-full rounded border border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5"
-            >
-              <option value="experiment">ML / Qlib Experiment OOS Predictions</option>
-              <option value="factor">Single Factor Ranking</option>
-            </select>
-          </label>
+          <div className="space-y-1">
+            <span className="text-muted-foreground block">Signal Source</span>
+            <AnimatedTabs
+              layoutId="backtest-signal-source"
+              size="xs"
+              className="w-full grid grid-cols-2"
+              activeTab={signalSource}
+              onChange={setSignalSource}
+              tabs={[
+                { id: "experiment", label: "Qlib / ML OOS" },
+                { id: "factor", label: "Single Factor" },
+              ]}
+            />
+          </div>
 
           {signalSource === "experiment" ? (
             <label className="space-y-1">
-              <span className="text-slate-400">Experiment</span>
-              <select
+              <span className="text-muted-foreground">Experiment</span>
+              <Select
                 value={experimentId}
                 onChange={(e) => setExperimentId(e.target.value)}
-                className="w-full rounded border border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 font-mono"
+                className="font-mono"
               >
                 {experiments.map((e) => (
                   <option key={e.experiment_id} value={e.experiment_id}>
                     {e.name} ({e.engine})
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           ) : (
             <label className="space-y-1">
-              <span className="text-slate-400">Factor</span>
-              <select
+              <span className="text-muted-foreground">Factor</span>
+              <Select
                 value={factorId}
                 onChange={(e) => setFactorId(e.target.value)}
-                className="w-full rounded border border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 font-mono"
+                className="font-mono"
               >
                 {factors.map((f) => (
                   <option key={f.factor_id} value={f.factor_name}>
                     {f.display_name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           )}
         </div>
 
         <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
           <label className="space-y-1">
-            <span className="text-slate-400">Top-K Holdings</span>
-            <input
+            <span className="text-muted-foreground">Top-K Holdings</span>
+            <Input
               type="number"
               min={1}
               max={30}
               value={topK}
               onChange={(e) => setTopK(Number(e.target.value))}
-              className="w-full rounded border border-slate-700 bg-transparent px-2 py-1.5 font-mono"
+              className="font-mono"
             />
           </label>
           <label className="space-y-1">
-            <span className="text-slate-400">Rebalance</span>
-            <select
+            <span className="text-muted-foreground">Rebalance</span>
+            <Select
               value={rebalance}
               onChange={(e) => setRebalance(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1.5 font-mono"
+              className="font-mono"
             >
               <option value="DAILY">DAILY</option>
               <option value="WEEKLY">WEEKLY</option>
               <option value="MONTHLY">MONTHLY</option>
-            </select>
+            </Select>
           </label>
           <label className="space-y-1">
-            <span className="text-slate-400">Commission (bps)</span>
-            <input
+            <span className="text-muted-foreground">Commission (bps)</span>
+            <Input
               type="number"
               step="0.5"
               value={commBps}
               onChange={(e) => setCommBps(Number(e.target.value))}
-              className="w-full rounded border border-slate-700 bg-transparent px-2 py-1.5 font-mono"
+              className="font-mono"
             />
           </label>
           <label className="space-y-1">
-            <span className="text-slate-400">Slippage (bps)</span>
-            <input
+            <span className="text-muted-foreground">Slippage (bps)</span>
+            <Input
               type="number"
               step="0.5"
               value={slipBps}
               onChange={(e) => setSlipBps(Number(e.target.value))}
-              className="w-full rounded border border-slate-700 bg-transparent px-2 py-1.5 font-mono"
+              className="font-mono"
             />
           </label>
           <label className="space-y-1">
-            <span className="text-slate-400">Virtual Cash ($)</span>
-            <input
+            <span className="text-muted-foreground">Virtual Cash ($)</span>
+            <Input
               type="number"
               value={initialCash}
               onChange={(e) => setInitialCash(Number(e.target.value))}
-              className="w-full rounded border border-slate-700 bg-transparent px-2 py-1.5 font-mono"
+              className="font-mono"
             />
           </label>
           <div className="flex items-end">
-            <button
+            <Button
+              variant="emerald"
+              size="sm"
+              loading={busy}
+              disabled={!datasetId}
               onClick={executeBacktest}
-              disabled={busy || !datasetId}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="w-full"
             >
-              <Play className="h-3.5 w-3.5" /> {busy ? "Simulating..." : "Run Backtest"}
-            </button>
+              <Play className="h-3.5 w-3.5" /> Run Backtest
+            </Button>
           </div>
         </div>
-      </div>
+      </Card>
 
       {error && (
-        <div className="rounded border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">{error}</div>
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">
+          {error}
+        </div>
       )}
 
       {detail && (
         <div className="space-y-4">
           {detail.survivorship_bias_note && (
-            <div className="flex items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+            <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{detail.survivorship_bias_note}</span>
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-6">
-            {[
-              ["Net Cum. Return", fmtPercent(m.cumulative_return), m.cumulative_return],
-              ["Benchmark (SPY)", fmtPercent(m.benchmark_cumulative_return), m.benchmark_cumulative_return],
-              ["Ann. Return", fmtPercent(m.annualized_return), m.annualized_return],
-              ["Ann. Volatility", fmtPercent(m.annualized_volatility, 2, false), null],
-              ["Sharpe / Sortino", `${fmtNumber(m.sharpe_ratio, 2)} / ${fmtNumber(m.sortino_ratio, 2)}`, m.sharpe_ratio],
-              ["Max Drawdown", `${fmtPercent(m.max_drawdown)} (${fmtNumber(m.max_drawdown_duration_days, 0)}d)`, m.max_drawdown],
-              ["Alpha (Ann.)", fmtPercent(m.alpha_annualized), m.alpha_annualized],
-              ["Beta vs SPY", fmtNumber(m.beta, 2), null],
-              ["Avg Daily Turnover", fmtPercent(m.average_turnover, 2, false), null],
-              ["Total Costs ($)", fmtCurrency(m.total_transaction_cost_usd), null],
-              ["Simulated Fills", fmtNumber(m.simulated_fill_count, 0), null],
-              ["Execution Rule", detail.execution_rule, null],
-            ].map(([lbl, val, num]: any) => (
-              <div
-                key={lbl}
-                className="rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-3"
-              >
-                <div className="text-[11px] text-slate-400">{lbl}</div>
-                <div className={`mt-1 font-mono text-sm font-bold ${num !== null ? gainColorClass(num) : ""}`}>
-                  {val}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+            <StatCard
+              label="Net Cum. Return"
+              value={fmtPercent(m.cumulative_return)}
+              valueClassName={gainColorClass(m.cumulative_return)}
+            />
+            <StatCard
+              label="Benchmark (SPY)"
+              value={fmtPercent(m.benchmark_cumulative_return)}
+              valueClassName={gainColorClass(m.benchmark_cumulative_return)}
+            />
+            <StatCard
+              label="Ann. Return"
+              value={fmtPercent(m.annualized_return)}
+              valueClassName={gainColorClass(m.annualized_return)}
+            />
+            <StatCard
+              label="Ann. Volatility"
+              value={fmtPercent(m.annualized_volatility, 2, false)}
+            />
+            <StatCard
+              label="Sharpe / Sortino"
+              value={`${fmtNumber(m.sharpe_ratio, 2)} / ${fmtNumber(m.sortino_ratio, 2)}`}
+              accent="emerald"
+            />
+            <StatCard
+              label="Max Drawdown"
+              value={`${fmtPercent(m.max_drawdown)} (${fmtNumber(m.max_drawdown_duration_days, 0)}d)`}
+              valueClassName="text-rose-400"
+              accent="rose"
+            />
+            <StatCard
+              label="Alpha (Ann.)"
+              value={fmtPercent(m.alpha_annualized)}
+              valueClassName={gainColorClass(m.alpha_annualized)}
+            />
+            <StatCard label="Beta vs SPY" value={fmtNumber(m.beta, 2)} />
+            <StatCard label="Avg Daily Turnover" value={fmtPercent(m.average_turnover, 2, false)} />
+            <StatCard label="Total Costs ($)" value={fmtCurrency(m.total_transaction_cost_usd)} accent="amber" />
+            <StatCard label="Simulated Fills" value={fmtNumber(m.simulated_fill_count, 0)} />
+            <StatCard label="Execution Policy" value={detail.execution_rule} />
+          </div>
+
+          <Card>
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+              <CardTitle>
+                <LineChart className="h-4 w-4 text-emerald-400" />
+                <span>
+                  {detail.name} ({detail.start_date} → {detail.end_date})
+                </span>
+              </CardTitle>
+              <div className="flex items-center gap-2">
+                <Badge variant="outline">Policy: {detail.corporate_action_policy}</Badge>
+                <Badge variant="secondary">Commit: {detail.code_commit}</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <EChartBox option={equityOption} height={280} dark={dark} />
+              <div>
+                <div className="mb-1 text-xs font-semibold text-rose-400">
+                  Underwater Drawdown Curve (%)
                 </div>
+                <EChartBox option={ddOption} height={155} dark={dark} />
               </div>
-            ))}
-          </div>
+            </CardContent>
+          </Card>
 
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4 space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="flex items-center gap-1.5 font-semibold">
-                <LineChart className="h-4 w-4 text-emerald-400" /> {detail.name} ({detail.start_date} → {detail.end_date})
-              </span>
-              <span className="font-mono text-[11px] text-slate-400">
-                Policy: {detail.corporate_action_policy} · Commit: {detail.code_commit}
-              </span>
-            </div>
-            <EChartBox option={equityOption} height={270} dark={dark} />
-            <div className="text-xs font-semibold text-rose-400">Underwater Drawdown Curve (%)</div>
-            <EChartBox option={ddOption} height={150} dark={dark} />
-          </div>
-
-          {/* Simulated Fills Audit Log */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4">
-              <h3 className="mb-2 text-xs font-semibold">Recent Simulated Fills (`simulation=true`, `next_open`)</h3>
-              <div className="max-h-60 overflow-auto">
-                <table className="w-full text-left font-mono text-[11px]">
-                  <thead className="border-b border-slate-800 text-slate-400">
-                    <tr>
-                      <th className="py-1">Signal Date</th>
-                      <th className="py-1">Fill Date</th>
-                      <th className="py-1">Sym</th>
-                      <th className="py-1">Side</th>
-                      <th className="py-1 text-right">Qty</th>
-                      <th className="py-1 text-right">Fill Px</th>
-                      <th className="py-1 text-right">Costs</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/50">
-                    {(detail.simulated_fills || []).slice(0, 40).map((f: any) => (
-                      <tr key={f.fill_id}>
-                        <td className="py-1 text-slate-400">{f.signal_date}</td>
-                        <td className="py-1">{f.trade_date}</td>
-                        <td className="py-1 font-bold text-sky-400">{f.symbol}</td>
-                        <td className={f.side === "BUY" ? "text-emerald-400" : "text-rose-400"}>{f.side}</td>
-                        <td className="py-1 text-right">{fmtNumber(f.quantity, 2)}</td>
-                        <td className="py-1 text-right">${fmtNumber(f.fill_price, 2)}</td>
-                        <td className="py-1 text-right text-slate-400">
-                          ${fmtNumber(f.commission + f.slippage, 2)}
-                        </td>
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  Simulated Fills Audit (`simulation=true`, `next_open`)
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="max-h-64 overflow-auto">
+                  <table className="aquila-table font-mono text-[11px]">
+                    <thead>
+                      <tr>
+                        <th>Signal Date</th>
+                        <th>Fill Date</th>
+                        <th>Sym</th>
+                        <th>Side</th>
+                        <th className="text-right">Qty</th>
+                        <th className="text-right">Fill Px</th>
+                        <th className="text-right">Costs</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                    </thead>
+                    <tbody>
+                      {(detail.simulated_fills || []).slice(0, 40).map((f: any) => (
+                        <tr key={f.fill_id}>
+                          <td className="text-muted-foreground">{f.signal_date}</td>
+                          <td>{f.trade_date}</td>
+                          <td className="font-bold text-sky-400">{f.symbol}</td>
+                          <td>
+                            <Badge variant={f.side === "BUY" ? "emerald" : "rose"}>
+                              {f.side}
+                            </Badge>
+                          </td>
+                          <td className="text-right">{fmtNumber(f.quantity, 2)}</td>
+                          <td className="text-right">${fmtNumber(f.fill_price, 2)}</td>
+                          <td className="text-right text-muted-foreground">
+                            ${fmtNumber(f.commission + f.slippage, 2)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
 
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-4">
-              <h3 className="mb-2 text-xs font-semibold">Backtest History</h3>
-              <div className="space-y-1.5 text-xs">
-                {backtests.map((b) => (
-                  <button
-                    key={b.backtest_id}
-                    onClick={() => selectBacktest(b.backtest_id)}
-                    className={`flex w-full items-center justify-between rounded border p-2.5 text-left ${
-                      detail.backtest_id === b.backtest_id
-                        ? "border-emerald-500 bg-emerald-500/5"
-                        : "border-slate-800 hover:bg-slate-800/40"
-                    }`}
-                  >
-                    <div>
-                      <div className="font-medium">{b.name}</div>
-                      <div className="font-mono text-[11px] text-slate-400">
-                        {b.start_date} → {b.end_date} · {b.rebalance_frequency} · Top-{b.top_k}
+            <Card>
+              <CardHeader>
+                <CardTitle>Backtest Run History</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-xs">
+                {backtests.map((b) => {
+                  const selected = detail.backtest_id === b.backtest_id;
+                  return (
+                    <button
+                      key={b.backtest_id}
+                      onClick={() => selectBacktest(b.backtest_id)}
+                      className={`flex w-full items-center justify-between rounded-xl border p-3 text-left transition ${
+                        selected
+                          ? "border-emerald-500/60 bg-emerald-500/10"
+                          : "border-border/75 bg-background/50 hover:border-sky-500/40"
+                      }`}
+                    >
+                      <div>
+                        <div className="font-medium text-foreground">{b.name}</div>
+                        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                          {b.start_date} → {b.end_date} · {b.rebalance_frequency} · Top-{b.top_k}
+                        </div>
                       </div>
-                    </div>
-                    <div className="text-right font-mono">
-                      <div className={gainColorClass(b.metrics?.cumulative_return)}>
-                        {fmtPercent(b.metrics?.cumulative_return)}
+                      <div className="text-right font-mono">
+                        <div className={`font-bold ${gainColorClass(b.metrics?.cumulative_return)}`}>
+                          {fmtPercent(b.metrics?.cumulative_return)}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          Sharpe {fmtNumber(b.metrics?.sharpe_ratio, 2)}
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-400">
-                        Sharpe {fmtNumber(b.metrics?.sharpe_ratio, 2)}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
+                    </button>
+                  );
+                })}
+              </CardContent>
+            </Card>
           </div>
         </div>
       )}
-    </div>
+    </PageTransition>
   );
 };

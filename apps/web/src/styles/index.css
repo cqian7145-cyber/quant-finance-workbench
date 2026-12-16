@@ -5,23 +5,140 @@
 @layer base {
   :root {
     color-scheme: light;
+    --background: 210 33% 98%;
+    --foreground: 224 45% 9%;
+    --card: 0 0% 100%;
+    --card-foreground: 224 45% 9%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 224 45% 9%;
+    --primary: 199 89% 46%;
+    --primary-foreground: 210 40% 98%;
+    --secondary: 214 32% 94%;
+    --secondary-foreground: 222 47% 14%;
+    --muted: 214 32% 94%;
+    --muted-foreground: 215 18% 44%;
+    --accent: 210 40% 94%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 348 83% 54%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 214 28% 88%;
+    --input: 214 28% 86%;
+    --ring: 199 89% 48%;
+    --radius: 0.65rem;
   }
+
   .dark {
     color-scheme: dark;
+    --background: 225 38% 4%;
+    --foreground: 213 31% 94%;
+    --card: 224 34% 6.5%;
+    --card-foreground: 213 31% 94%;
+    --popover: 224 36% 6%;
+    --popover-foreground: 213 31% 94%;
+    --primary: 199 92% 56%;
+    --primary-foreground: 225 45% 6%;
+    --secondary: 222 26% 11.5%;
+    --secondary-foreground: 210 40% 94%;
+    --muted: 223 26% 10.5%;
+    --muted-foreground: 215 18% 58%;
+    --accent: 220 28% 13%;
+    --accent-foreground: 210 40% 98%;
+    --destructive: 348 86% 60%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 220 23% 14%;
+    --input: 220 23% 15%;
+    --ring: 199 92% 56%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .font-mono,
+  code,
+  table td,
+  table th {
+    font-variant-numeric: tabular-nums;
   }
 }
 
+/* Precision futuristic workstation backdrop */
+.aquila-grid-bg {
+  background-size: 32px 32px;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.055) 1px, transparent 1px);
+}
+
+.dark .aquila-grid-bg {
+  background-size: 32px 32px;
+  background-image:
+    radial-gradient(ellipse 80% 42% at 50% -12%, rgba(56, 189, 248, 0.11), transparent 70%),
+    radial-gradient(ellipse 55% 35% at 88% 8%, rgba(99, 102, 241, 0.07), transparent 65%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+}
+
+/* shadcn-inspired elevated glass surface with top specular hairline */
+.aquila-surface {
+  @apply relative rounded-xl border border-border/80 bg-card/85 backdrop-blur-md shadow-surface-light dark:shadow-surface-dark transition-colors;
+}
+
+.aquila-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0 1px auto 1px;
+  height: 1px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.25) 35%,
+    rgba(129, 140, 248, 0.22) 65%,
+    transparent 100%
+  );
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+/* Refined data table styling */
+.aquila-table {
+  @apply w-full text-left text-xs border-collapse;
+}
+
+.aquila-table thead tr {
+  @apply border-b border-border/80 text-[11px] uppercase tracking-wider text-muted-foreground font-medium;
+}
+
+.aquila-table th {
+  @apply py-2.5 px-2.5 font-medium select-none;
+}
+
+.aquila-table tbody tr {
+  @apply border-b border-border/40 transition-colors duration-150 hover:bg-sky-500/[0.045] dark:hover:bg-sky-400/[0.05];
+}
+
+.aquila-table td {
+  @apply py-2.5 px-2.5 align-middle;
+}
+
+/* Sleek scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.35);
-  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.6);
+  background: rgba(56, 189, 248, 0.45);
 }

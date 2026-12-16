@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { ExternalLink, PanelRightClose, ShieldCheck, Sparkles } from "lucide-react";
+import { motion } from "framer-motion";
+import { ArrowUpRight, ExternalLink, PanelRightClose, ShieldCheck, Sparkles, Terminal } from "lucide-react";
 import { apiRequest } from "../lib/api";
+import { AnimatedTabs } from "./ui/AnimatedTabs";
+import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
+import { Textarea } from "./ui/Input";
 
 interface Props {
   activeSymbol: string;
@@ -8,8 +13,14 @@ interface Props {
   onOpenFullReport: (reportId: string) => void;
 }
 
-export const ResearchCopilotDrawer: React.FC<Props> = ({ activeSymbol, onClose, onOpenFullReport }) => {
-  const [question, setQuestion] = useState("Summarize latest SEC XBRL fundamentals, macro rate backdrop, and key risks.");
+export const ResearchCopilotDrawer: React.FC<Props> = ({
+  activeSymbol,
+  onClose,
+  onOpenFullReport,
+}) => {
+  const [question, setQuestion] = useState(
+    "Summarize latest SEC XBRL fundamentals, macro rate backdrop, and key risks."
+  );
   const [latestReport, setLatestReport] = useState<any>(null);
   const [tab, setTab] = useState<"evidence" | "tools">("evidence");
   const [busy, setBusy] = useState(false);
@@ -50,104 +61,158 @@ export const ResearchCopilotDrawer: React.FC<Props> = ({ activeSymbol, onClose, 
   };
 
   return (
-    <aside className="flex h-full w-80 shrink-0 flex-col border-l border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/80 text-xs">
-      <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-3.5 py-2.5">
-        <div className="flex items-center gap-1.5 font-semibold">
-          <Sparkles className="h-3.5 w-3.5 text-sky-400" /> Research Copilot ({activeSymbol})
+    <motion.aside
+      initial={{ x: 24, opacity: 0 }}
+      animate={{ x: 0, opacity: 1 }}
+      exit={{ x: 24, opacity: 0 }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      className="flex h-full w-80 xl:w-[340px] shrink-0 flex-col border-l border-border/80 bg-card/75 backdrop-blur-xl text-xs"
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-border/75 px-4 py-3">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-sky-500/30 bg-sky-500/15 text-sky-400 shadow-glow-cyan">
+            <Sparkles className="h-3.5 w-3.5" />
+          </span>
+          <div>
+            <div className="font-semibold leading-none">Research Copilot</div>
+            <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+              Context: <span className="text-sky-400">{activeSymbol}</span>
+            </div>
+          </div>
         </div>
-        <button onClick={onClose} className="text-slate-400 hover:text-slate-200" title="Collapse Copilot">
+        <button
+          onClick={onClose}
+          className="rounded-md p-1 text-muted-foreground transition hover:bg-accent hover:text-foreground"
+          title="Collapse Copilot"
+        >
           <PanelRightClose className="h-4 w-4" />
         </button>
       </div>
 
-      <form onSubmit={runQuickCopilot} className="border-b border-slate-200 dark:border-slate-800 p-3 space-y-2">
-        <textarea
+      {/* Prompt Form */}
+      <form onSubmit={runQuickCopilot} className="border-b border-border/75 p-3.5 space-y-2.5">
+        <Textarea
           rows={2}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          className="w-full rounded border border-slate-300 dark:border-slate-700 bg-transparent p-2 text-xs"
+          className="resize-none text-xs"
         />
-        <button
-          type="submit"
-          disabled={busy}
-          className="w-full rounded bg-sky-600 py-1.5 font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-        >
-          {busy ? "Querying Read-Only Tools..." : `Audit ${activeSymbol} Evidence`}
-        </button>
-        <div className="flex items-center gap-1 text-[10px] text-emerald-500">
-          <ShieldCheck className="h-3 w-3" /> Read-only tools · Zero trading permissions
+        <Button type="submit" variant="primary" size="sm" loading={busy} className="w-full">
+          <Sparkles className="h-3.5 w-3.5" />
+          {busy ? "Executing Read-Only Audit..." : `Audit ${activeSymbol} Evidence`}
+        </Button>
+        <div className="flex items-center justify-between text-[10.5px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1 text-emerald-500 dark:text-emerald-400">
+            <ShieldCheck className="h-3 w-3" /> Read-only tools
+          </span>
+          <span className="font-mono">Zero broker access</span>
         </div>
       </form>
 
-      <div className="flex border-b border-slate-200 dark:border-slate-800">
-        <button
-          onClick={() => setTab("evidence")}
-          className={`flex-1 py-2 font-medium ${
-            tab === "evidence" ? "border-b-2 border-sky-500 text-sky-400" : "text-slate-400"
-          }`}
-        >
-          Evidence ({latestReport?.evidence?.length || 0})
-        </button>
-        <button
-          onClick={() => setTab("tools")}
-          className={`flex-1 py-2 font-medium ${
-            tab === "tools" ? "border-b-2 border-sky-500 text-sky-400" : "text-slate-400"
-          }`}
-        >
-          Tool Calls ({latestReport?.tool_calls?.length || 0})
-        </button>
+      {/* Sliding Segmented Tabs */}
+      <div className="px-3.5 pt-3">
+        <AnimatedTabs
+          layoutId="copilot-drawer-tabs"
+          size="xs"
+          className="w-full grid grid-cols-2"
+          activeTab={tab}
+          onChange={setTab}
+          tabs={[
+            {
+              id: "evidence",
+              label: "Evidence",
+              badge: latestReport?.evidence?.length || 0,
+            },
+            {
+              id: "tools",
+              label: "Tool Audit",
+              badge: latestReport?.tool_calls?.length || 0,
+            },
+          ]}
+        />
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+      {/* Stream Body */}
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
         {latestReport ? (
           <>
-            <div className="rounded bg-slate-200/50 dark:bg-slate-800/70 p-2.5">
-              <div className="font-semibold text-sky-400">{latestReport.subject_symbol} Brief</div>
-              <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300 line-clamp-4">
+            <div className="rounded-xl border border-sky-500/25 bg-sky-500/[0.06] p-3">
+              <div className="flex items-center justify-between">
+                <Badge variant="cyan">{latestReport.subject_symbol} Brief</Badge>
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {latestReport.status}
+                </span>
+              </div>
+              <p className="mt-2 text-[11.5px] leading-relaxed text-foreground/90 line-clamp-4">
                 {latestReport.structured_payload?.summary}
               </p>
               <button
                 onClick={() => onOpenFullReport(latestReport.report_id)}
-                className="mt-1.5 text-[11px] font-medium text-sky-400 hover:underline"
+                className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-sky-400 hover:underline"
               >
-                Open Full Structured Brief →
+                Inspect Structured Dossier <ArrowUpRight className="h-3 w-3" />
               </button>
             </div>
 
             {tab === "evidence"
-              ? (latestReport.evidence || []).map((ev: any) => (
-                  <div key={ev.evidence_id} className="rounded border border-slate-200 dark:border-slate-800 p-2 text-[11px]">
-                    <div className="flex items-center justify-between font-mono text-[10px]">
-                      <span className="text-sky-400">{ev.claim_id}</span>
-                      <span className="text-emerald-400">{ev.claim_category}</span>
+              ? (latestReport.evidence || []).map((ev: any, idx: number) => (
+                  <motion.div
+                    key={ev.evidence_id}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: Math.min(idx * 0.03, 0.2) }}
+                    className="rounded-xl border border-border/80 bg-background/50 p-2.5 text-[11px] transition hover:border-sky-500/35"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <code className="font-mono text-[10px] font-semibold text-sky-400">
+                        {ev.claim_id}
+                      </code>
+                      <Badge variant={ev.claim_category === "FACT" ? "emerald" : "amber"}>
+                        {ev.claim_category}
+                      </Badge>
                     </div>
-                    <div className="mt-1 text-slate-600 dark:text-slate-300">{ev.claim_text}</div>
+                    <div className="mt-1.5 leading-relaxed text-muted-foreground">
+                      {ev.claim_text}
+                    </div>
                     {ev.source_url && (
                       <a
                         href={ev.source_url}
                         target="_blank"
                         rel="noreferrer"
-                        className="mt-1 inline-flex items-center gap-0.5 font-mono text-[10px] text-sky-400 hover:underline"
+                        className="mt-1.5 inline-flex items-center gap-1 font-mono text-[10px] text-sky-400 hover:underline"
                       >
-                        SEC / Official Source <ExternalLink className="h-2.5 w-2.5" />
+                        Official Source <ExternalLink className="h-2.5 w-2.5" />
                       </a>
                     )}
-                  </div>
+                  </motion.div>
                 ))
               : (latestReport.tool_calls || []).map((tc: any, idx: number) => (
-                  <div key={idx} className="rounded border border-slate-200 dark:border-slate-800 p-2 font-mono text-[10px]">
-                    <div className="flex justify-between">
-                      <span className="font-bold text-sky-400">{tc.tool_name}</span>
+                  <motion.div
+                    key={idx}
+                    initial={{ opacity: 0, y: 5 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: Math.min(idx * 0.03, 0.2) }}
+                    className="rounded-xl border border-border/80 bg-background/50 p-2.5 font-mono text-[10.5px]"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-sky-400">
+                        <Terminal className="h-3 w-3" /> {tc.tool_name}
+                      </span>
                       <span className="text-emerald-400">{tc.duration_ms}ms</span>
                     </div>
-                    <div className="mt-1 text-slate-400">Args: {JSON.stringify(tc.arguments_summary)}</div>
-                  </div>
+                    <div className="mt-1 truncate text-[10px] text-muted-foreground">
+                      {JSON.stringify(tc.arguments_summary)}
+                    </div>
+                  </motion.div>
                 ))}
           </>
         ) : (
-          <div className="py-6 text-center text-slate-400">Run an audit above to populate verified evidence.</div>
+          <div className="rounded-xl border border-dashed border-border p-6 text-center text-muted-foreground">
+            Run an audit above to populate verified regulatory &amp; market evidence.
+          </div>
         )}
       </div>
-    </aside>
+    </motion.aside>
   );
 };
