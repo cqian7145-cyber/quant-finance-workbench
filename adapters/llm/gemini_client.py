@@ -1,10 +1,26 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
+import urllib.request
 from typing import Any
 import httpx
+
+
+def _resolve_httpx_proxy(explicit_proxy: str | None = None) -> str | None:
+    if explicit_proxy and explicit_proxy.strip():
+        return explicit_proxy.strip()
+    if os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY"):
+        return None  # httpx reads env vars natively when trust_env=True
+    sys_proxies = urllib.request.getproxies()
+    proxy = sys_proxies.get("https") or sys_proxies.get("http")
+    if proxy:
+        if not proxy.startswith(("http://", "https://", "socks5://")):
+            proxy = f"http://{proxy}"
+        return proxy
+    return None
 
 
 SUPPORTED_GEMINI_MODELS: list[dict[str, str]] = [
@@ -65,11 +81,13 @@ class GeminiAdapter:
         api_key: str,
         model: str = "gemini-2.5-flash",
         api_base: str = "https://generativelanguage.googleapis.com/v1beta",
+        proxy_url: str | None = None,
         timeout: float = 35.0,
     ) -> None:
         self.api_key = api_key.strip()
         self.model = model.strip() or "gemini-2.5-flash"
         self.api_base = api_base.rstrip("/")
+        self.proxy = _resolve_httpx_proxy(proxy_url)
         self.timeout = timeout
 
     def _endpoint(self, model_override: str | None = None) -> str:
@@ -112,7 +130,7 @@ class GeminiAdapter:
                 "maxOutputTokens": 24,
             },
         }
-        with httpx.Client(timeout=15.0) as client:
+        with httpx.Client(timeout=15.0, proxy=self.proxy) as client:
             resp = client.post(self._endpoint(), headers=self._headers(), json=body)
             if resp.status_code >= 400:
                 err_detail = resp.text[:320]
@@ -169,7 +187,7 @@ class GeminiAdapter:
                 "responseMimeType": "application/json",
             },
         }
-        with httpx.Client(timeout=self.timeout) as client:
+        with httpx.Client(timeout=self.timeout, proxy=self.proxy) as client:
             resp = client.post(self._endpoint(), headers=self._headers(), json=body)
             if resp.status_code >= 400:
                 err_detail = resp.text[:320]
