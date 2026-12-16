@@ -1,0 +1,43 @@
+name: AQUILA CI Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Backend Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "apps/api[dev]"
+      - name: Run Pytest Suite
+        env:
+          PYTHONPATH: ".:apps/api"
+          SQLITE_FALLBACK_URL: "sqlite:///./data/ci_test.sqlite3"
+        run: pytest
+
+  frontend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - name: Install & Test Web Workstation
+        run: |
+          pnpm install
+          pnpm --filter @aquila/web typecheck
+          pnpm --filter @aquila/web test
+          pnpm --filter @aquila/web build

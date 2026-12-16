@@ -1,0 +1,66 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+.uv-cache/
+
+# Node / Frontend
+node_modules/
+apps/web/dist/
+apps/web/dist-ssr/
+*.local
+.pnpm-store/
+
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+*cookie*
+*token*.json
+
+# Local data lake, artifacts & databases (never commit market data or DBs)
+data/bronze/*
+!data/bronze/.gitkeep
+data/silver/*
+!data/silver/.gitkeep
+data/gold/*
+!data/gold/.gitkeep
+data/artifacts/*
+!data/artifacts/.gitkeep
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+data/*.duckdb
+data/*.duckdb.wal
+*.db
+*.sqlite
+*.sqlite3
+*.duckdb
+*.parquet
+
+# Testing & coverage
+.pytest_cache/
+.coverage
+htmlcov/
+playwright-report/
+test-results/
+coverage/
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+*.log
+logs/
+backups/

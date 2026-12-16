@@ -1,0 +1,1 @@
+"""Market Daily OHLCV Adapters."""

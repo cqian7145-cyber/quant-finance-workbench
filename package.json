@@ -1,0 +1,16 @@
+{
+  "name": "aquila-workstation",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AQUILA — AI-Powered US Equity Research & Quantitative Workstation",
+  "scripts": {
+    "dev:web": "pnpm --filter @aquila/web dev",
+    "build:web": "pnpm --filter @aquila/web build",
+    "test:web": "pnpm --filter @aquila/web test",
+    "lint:web": "pnpm --filter @aquila/web typecheck"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}
