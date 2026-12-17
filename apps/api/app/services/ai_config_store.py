@@ -68,7 +68,7 @@ def resolve_ai_config(settings: Settings | None = None) -> ResolvedAiConfig:
     if provider == "gemini":
         key = vault_gemini_key or env_gemini_key
         key_source = "local_vault" if vault_gemini_key else ("env" if env_gemini_key else "none")
-        model = str(vault.get("gemini_model") or cfg.gemini_model or "gemini-2.5-flash").strip()
+        model = str(vault.get("gemini_model") or cfg.gemini_model or "gemini-4-hydrogen").strip()
         base = str(vault.get("gemini_api_base") or cfg.gemini_api_base).strip()
         return ResolvedAiConfig(
             provider="gemini",

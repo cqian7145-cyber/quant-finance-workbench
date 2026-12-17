@@ -1942,7 +1942,7 @@
               }
             ],
             "title": "Model",
-            "default": "gemini-2.5-flash"
+            "default": "gemini-4-hydrogen"
           },
           "api_key": {
             "anyOf": [

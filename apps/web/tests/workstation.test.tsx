@@ -90,8 +90,11 @@ describe("AQUILA Workstation UI, Motion & Formatting Safeguards", () => {
     expect(screen.getByText(/Local Backend API:/i)).toBeInTheDocument();
     const geminiBtn = screen.getByRole("button", { name: /Set Gemini API Key/i });
     fireEvent.click(geminiBtn);
-    expect(
-      await screen.findByRole("dialog", { name: /Gemini & AI Engine Configuration/i })
-    ).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: /Gemini & AI Engine Configuration/i });
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Gemini 4 Hydrogen/i })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Gemini 4 Neon/i })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Gemini 4 Carbon/i })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Gemini 3\.5 Flash-Lite/i })).toBeInTheDocument();
   });
 });

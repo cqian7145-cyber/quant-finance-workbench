@@ -1381,7 +1381,7 @@ def test_ai_connection_endpoint(req: AiConnectionTestRequest) -> dict[str, Any]:
         if (req.api_key and req.api_key.strip() and "••••" not in req.api_key)
         else saved.api_key
     )
-    model = (req.model or saved.model or "gemini-2.5-flash").strip()
+    model = (req.model or saved.model or "gemini-4-hydrogen").strip()
 
     try:
         if provider == "gemini":

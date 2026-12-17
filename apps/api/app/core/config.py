@@ -81,7 +81,7 @@ class Settings(BaseSettings):
     ai_provider: str = Field(default="gemini", alias="AI_PROVIDER")
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
     google_api_key: str = Field(default="", alias="GOOGLE_API_KEY")
-    gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
+    gemini_model: str = Field(default="gemini-4-hydrogen", alias="GEMINI_MODEL")
     gemini_api_base: str = Field(
         default="https://generativelanguage.googleapis.com/v1beta",
         alias="GEMINI_API_BASE",

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
-from adapters.llm.gemini_client import GeminiAdapter, _extract_json_object
+from adapters.llm.gemini_client import SUPPORTED_GEMINI_MODELS, GeminiAdapter, _extract_json_object
 from adapters.openbb.mapper import map_openbb_historical_bars
 from adapters.sec.companyfacts import extract_financial_facts
 from adapters.sec.submissions import extract_filings_from_submissions
@@ -132,4 +132,21 @@ def test_gemini_adapter_header_auth_and_json_contract() -> None:
     structured = _extract_json_object(raw)
     assert "[CLAIM-XBRL-01]" in structured["summary"]
     assert structured["hypotheses"] == ["H1"]
+
+    # Verify Gemini 4 Hydrogen/Neon/Carbon & 3.5 Flash-Lite are registered and thought parts are skipped
+    model_ids = {m["id"] for m in SUPPORTED_GEMINI_MODELS}
+    assert {"gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.5-flash-lite"}.issubset(model_ids)
+    thought_payload = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {"text": "Internal reasoning chain...", "thought": True},
+                        {"text": "READY"},
+                    ]
+                }
+            }
+        ]
+    }
+    assert GeminiAdapter._extract_candidate_text(thought_payload) == "READY"
 

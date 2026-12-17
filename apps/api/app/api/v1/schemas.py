@@ -144,7 +144,7 @@ class CompanyNoteCreateRequest(BaseModel):
 
 class AiConfigUpdateRequest(BaseModel):
     provider: str = "gemini"  # gemini | openai_compatible | local_deterministic
-    model: str | None = "gemini-2.5-flash"
+    model: str | None = "gemini-4-hydrogen"
     api_key: str | None = None
     api_base: str | None = None
     clear_key: bool = False

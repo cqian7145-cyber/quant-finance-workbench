@@ -25,20 +25,52 @@ def _resolve_httpx_proxy(explicit_proxy: str | None = None) -> str | None:
 
 SUPPORTED_GEMINI_MODELS: list[dict[str, str]] = [
     {
+        "id": "gemini-4-hydrogen",
+        "label": "Gemini 4 Hydrogen — 日常任务推荐",
+        "tier": "日常任务",
+        "description": "日常代码生成、API 开发、Agent、项目分析、文档理解。",
+    },
+    {
+        "id": "gemini-4-neon",
+        "label": "Gemini 4 Neon — 困难任务 · 高速前沿推理",
+        "tier": "困难任务",
+        "description": "多文件重构、疑难 Bug、系统架构审查、复杂数学与金融研究。",
+    },
+    {
+        "id": "gemini-4-carbon",
+        "label": "Gemini 4 Carbon — 困难任务 · 旗舰深度推理",
+        "tier": "困难任务",
+        "description": "最强推理模型：多文件重构、疑难 Bug、系统架构审查、复杂数学与金融研究。",
+    },
+    {
+        "id": "gemini-3.5-flash-lite",
+        "label": "Gemini 3.5 Flash-Lite — 批量任务 · 低延迟低成本",
+        "tier": "批量任务",
+        "description": "适合高吞吐批量任务、快速初筛与轻量级 Copilot 问答。",
+    },
+    {
         "id": "gemini-2.5-flash",
-        "label": "Gemini 2.5 Flash (Recommended · Fast Institutional Synthesis)",
+        "label": "Gemini 2.5 Flash (Legacy · Fast Institutional Synthesis)",
+        "tier": "兼容模型",
+        "description": "上一代快速通用合成模型。",
     },
     {
         "id": "gemini-2.5-pro",
-        "label": "Gemini 2.5 Pro (Deep Multi-Filing & Quant Reasoning)",
+        "label": "Gemini 2.5 Pro (Legacy · Deep Multi-Filing Reasoning)",
+        "tier": "兼容模型",
+        "description": "上一代深度推理模型。",
     },
     {
         "id": "gemini-2.5-flash-lite",
-        "label": "Gemini 2.5 Flash-Lite (Ultra-Low Latency Copilot)",
+        "label": "Gemini 2.5 Flash-Lite (Legacy · Ultra-Low Latency)",
+        "tier": "兼容模型",
+        "description": "上一代超低延迟轻量模型。",
     },
     {
         "id": "gemini-2.0-flash",
-        "label": "Gemini 2.0 Flash (Stable General Purpose)",
+        "label": "Gemini 2.0 Flash (Legacy · General Purpose)",
+        "tier": "兼容模型",
+        "description": "旧版通用模型。",
     },
 ]
 
@@ -79,16 +111,20 @@ class GeminiAdapter:
     def __init__(
         self,
         api_key: str,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-4-hydrogen",
         api_base: str = "https://generativelanguage.googleapis.com/v1beta",
         proxy_url: str | None = None,
-        timeout: float = 35.0,
+        timeout: float = 60.0,
     ) -> None:
         self.api_key = api_key.strip()
-        self.model = model.strip() or "gemini-2.5-flash"
+        self.model = model.strip() or "gemini-4-hydrogen"
         self.api_base = api_base.rstrip("/")
         self.proxy = _resolve_httpx_proxy(proxy_url)
         self.timeout = timeout
+
+    def _is_gemini_4(self) -> bool:
+        m = self.model.removeprefix("models/").lower()
+        return m.startswith("gemini-4-")
 
     def _endpoint(self, model_override: str | None = None) -> str:
         m = (model_override or self.model).strip()
@@ -108,7 +144,7 @@ class GeminiAdapter:
         if not candidates:
             raise RuntimeError("Gemini API returned zero candidates (check prompt safety or model quota).")
         parts = ((candidates[0].get("content") or {}).get("parts")) or []
-        texts = [str(p.get("text", "")) for p in parts if "text" in p]
+        texts = [str(p.get("text", "")) for p in parts if "text" in p and not p.get("thought")]
         joined = "\n".join(texts).strip()
         if not joined:
             raise RuntimeError("Gemini API returned empty text content.")
@@ -118,6 +154,16 @@ class GeminiAdapter:
         if not self.api_key:
             raise ValueError("Gemini API Key is empty.")
         t0 = time.perf_counter()
+        if self._is_gemini_4():
+            gen_cfg: dict[str, Any] = {
+                "maxOutputTokens": 512,
+                "thinkingConfig": {"thinkingLevel": "low"},
+            }
+        else:
+            gen_cfg = {
+                "temperature": 0.0,
+                "maxOutputTokens": 256,
+            }
         body = {
             "contents": [
                 {
@@ -125,12 +171,9 @@ class GeminiAdapter:
                     "parts": [{"text": "Reply with the exact single word: READY"}],
                 }
             ],
-            "generationConfig": {
-                "temperature": 0.0,
-                "maxOutputTokens": 24,
-            },
+            "generationConfig": gen_cfg,
         }
-        with httpx.Client(timeout=15.0, proxy=self.proxy) as client:
+        with httpx.Client(timeout=30.0, proxy=self.proxy) as client:
             resp = client.post(self._endpoint(), headers=self._headers(), json=body)
             if resp.status_code >= 400:
                 err_detail = resp.text[:320]
@@ -172,6 +215,11 @@ class GeminiAdapter:
             ensure_ascii=False,
             indent=2,
         )
+        gen_cfg: dict[str, Any] = {
+            "responseMimeType": "application/json",
+        }
+        if not self._is_gemini_4():
+            gen_cfg["temperature"] = 0.15
         body = {
             "systemInstruction": {
                 "parts": [{"text": RESEARCH_SYSTEM_INSTRUCTION}],
@@ -182,10 +230,7 @@ class GeminiAdapter:
                     "parts": [{"text": user_prompt}],
                 }
             ],
-            "generationConfig": {
-                "temperature": 0.15,
-                "responseMimeType": "application/json",
-            },
+            "generationConfig": gen_cfg,
         }
         with httpx.Client(timeout=self.timeout, proxy=self.proxy) as client:
             resp = client.post(self._endpoint(), headers=self._headers(), json=body)

@@ -25,7 +25,7 @@ interface AiConfigModalProps {
 
 export const AiConfigModal: React.FC<AiConfigModalProps> = ({ open, onClose, onUpdated }) => {
   const [provider, setProvider] = useState<"gemini" | "openai_compatible" | "local_deterministic">("gemini");
-  const [geminiModel, setGeminiModel] = useState("gemini-2.5-flash");
+  const [geminiModel, setGeminiModel] = useState("gemini-4-hydrogen");
   const [openaiModel, setOpenaiModel] = useState("deepseek-chat");
   const [openaiBase, setOpenaiBase] = useState("https://api.deepseek.com/v1");
   const [apiKeyInput, setApiKeyInput] = useState("");
@@ -132,11 +132,63 @@ export const AiConfigModal: React.FC<AiConfigModalProps> = ({ open, onClose, onU
   };
 
   const geminiModels = statusInfo?.supported_gemini_models || [
-    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Recommended · Fast Institutional Synthesis)" },
-    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro (Deep Multi-Filing & Quant Reasoning)" },
-    { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite (Ultra-Low Latency Copilot)" },
-    { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash (Stable General Purpose)" },
+    {
+      id: "gemini-4-hydrogen",
+      label: "Gemini 4 Hydrogen — 日常任务推荐",
+      tier: "日常任务",
+      description: "日常代码生成、API 开发、Agent、项目分析、文档理解。",
+    },
+    {
+      id: "gemini-4-neon",
+      label: "Gemini 4 Neon — 困难任务 · 高速前沿推理",
+      tier: "困难任务",
+      description: "多文件重构、疑难 Bug、系统架构审查、复杂数学与金融研究。",
+    },
+    {
+      id: "gemini-4-carbon",
+      label: "Gemini 4 Carbon — 困难任务 · 旗舰深度推理",
+      tier: "困难任务",
+      description: "最强推理模型：多文件重构、疑难 Bug、系统架构审查、复杂数学与金融研究。",
+    },
+    {
+      id: "gemini-3.5-flash-lite",
+      label: "Gemini 3.5 Flash-Lite — 批量任务 · 低延迟低成本",
+      tier: "批量任务",
+      description: "适合高吞吐批量任务、快速初筛与轻量级 Copilot 问答。",
+    },
+    {
+      id: "gemini-2.5-flash",
+      label: "Gemini 2.5 Flash (Legacy · Fast Institutional Synthesis)",
+      tier: "兼容模型",
+      description: "上一代快速通用合成模型。",
+    },
+    {
+      id: "gemini-2.5-pro",
+      label: "Gemini 2.5 Pro (Legacy · Deep Multi-Filing Reasoning)",
+      tier: "兼容模型",
+      description: "上一代深度推理模型。",
+    },
+    {
+      id: "gemini-2.5-flash-lite",
+      label: "Gemini 2.5 Flash-Lite (Legacy · Ultra-Low Latency)",
+      tier: "兼容模型",
+      description: "上一代超低延迟轻量模型。",
+    },
+    {
+      id: "gemini-2.0-flash",
+      label: "Gemini 2.0 Flash (Legacy · General Purpose)",
+      tier: "兼容模型",
+      description: "旧版通用模型。",
+    },
   ];
+
+  const selectedGeminiMeta = geminiModels.find((m: any) => m.id === geminiModel);
+  const groupedGeminiModels = ["日常任务", "困难任务", "批量任务", "兼容模型"]
+    .map((tier) => ({
+      tier,
+      items: geminiModels.filter((m: any) => (m.tier || "兼容模型") === tier),
+    }))
+    .filter((g) => g.items.length > 0);
 
   return (
     <AnimatePresence>
@@ -246,18 +298,45 @@ export const AiConfigModal: React.FC<AiConfigModalProps> = ({ open, onClose, onU
                 </div>
 
                 <label className="block space-y-1">
-                  <span className="text-muted-foreground">Gemini Model</span>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Gemini Model</span>
+                    {selectedGeminiMeta?.tier && (
+                      <Badge
+                        variant={
+                          selectedGeminiMeta.tier === "困难任务"
+                            ? "purple"
+                            : selectedGeminiMeta.tier === "批量任务"
+                            ? "emerald"
+                            : selectedGeminiMeta.tier === "日常任务"
+                            ? "cyan"
+                            : "outline"
+                        }
+                      >
+                        {selectedGeminiMeta.tier}
+                      </Badge>
+                    )}
+                  </div>
                   <Select
                     value={geminiModel}
                     onChange={(e) => setGeminiModel(e.target.value)}
                     className="font-mono"
                   >
-                    {geminiModels.map((m: any) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
+                    {groupedGeminiModels.map((group) => (
+                      <optgroup key={group.tier} label={group.tier}>
+                        {group.items.map((m: any) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </Select>
+                  {selectedGeminiMeta?.description && (
+                    <div className="pt-1 text-[10.5px] text-muted-foreground leading-relaxed">
+                      <code className="text-sky-400 mr-1.5">{selectedGeminiMeta.id}</code>
+                      {selectedGeminiMeta.description}
+                    </div>
+                  )}
                 </label>
 
                 <label className="block space-y-1">

@@ -2,6 +2,12 @@
 
 All notable changes to the **AQUILA** workstation are documented in this file.
 
+## [1.2.1] - 2026-12-17
+
+### Added
+- Added **Gemini 4 Hydrogen** (`gemini-4-hydrogen`, 日常任务), **Gemini 4 Neon** (`gemini-4-neon`, 困难任务), **Gemini 4 Carbon** (`gemini-4-carbon`, 困难任务), and **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`, 批量任务) to the selectable Gemini model list with tier grouping and use-case descriptions in `AiConfigModal`.
+- Updated `GeminiAdapter` to skip `thought: true` response parts, use `thinkingConfig.thinkingLevel = "low"` for fast Gemini 4 connection pings, and raise default synthesis timeout to 60s.
+
 ## [1.2.0] - 2026-12-17
 
 ### Added
