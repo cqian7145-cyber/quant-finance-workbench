@@ -13,6 +13,17 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          echarts: ["echarts"],
+          charts: ["lightweight-charts"],
+          motion: ["framer-motion", "lucide-react"],
+        },
+      },
+    },
+  },
   test: {
     environment: "jsdom",
     globals: true,

@@ -97,4 +97,13 @@ describe("AQUILA Workstation UI, Motion & Formatting Safeguards", () => {
     expect(screen.getByRole("option", { name: /Gemini 4 Carbon/i })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /Gemini 3\.5 Flash-Lite/i })).toBeInTheDocument();
   });
+
+  it("synchronizes URL query state and updates Research Copilot active ticker context", async () => {
+    window.history.pushState(null, "", "/?module=company&symbol=NVDA&tab=valuation");
+    render(<App />);
+    expect(await screen.findByText(/Active Ticker:/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Audit NVDA Evidence/i })).toBeInTheDocument();
+    expect(await screen.findByText(/5-Year TTM DCF & Per-Share Intrinsic Value Bridge/i)).toBeInTheDocument();
+    window.history.pushState(null, "", "/");
+  });
 });

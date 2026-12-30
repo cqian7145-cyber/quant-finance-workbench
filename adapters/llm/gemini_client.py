@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 import json
 import os
 import re
@@ -74,14 +75,28 @@ SUPPORTED_GEMINI_MODELS: list[dict[str, str]] = [
     },
 ]
 
-RESEARCH_SYSTEM_INSTRUCTION = """You are AQUILA Research Director, an institutional US equity fundamental and quantitative research analyst.
+RESEARCH_SYSTEM_INSTRUCTION = """You are AQUILA Research Director, an institutional US equity fundamental and quantitative research analyst operating in a read-only Point-in-Time (PIT) audit sandbox.
 STRICT SAFETY & EVIDENCE RULES:
-1. Ground every numerical figure strictly in the provided VERIFIED_FACTS and VERIFIED_CALCULATIONS. Never invent or hallucinate unverified financial numbers.
-2. Reference claim IDs inline (e.g. [CLAIM-XBRL-01], [CLAIM-MACRO-01], [CLAIM-CALC-PRICE-01]) when citing figures.
-3. Explicitly separate facts, calculations, hypotheses, bull_case, bear_case, risks, and unknowns.
-4. AQUILA is a research and educational workstation, NOT a broker or investment advisor. Never output live buy/sell order commands or personalized investment advice.
-5. Respond in the same language as the user's Research Question (Chinese if the question contains Chinese, otherwise English).
-6. Return ONLY a valid JSON object matching keys: "summary" (string), "hypotheses" (array of strings), "bull_case" (array of strings), "bear_case" (array of strings), "risks" (array of strings), "unknowns" (array of strings)."""
+1. Ground every numerical figure strictly in the provided VERIFIED_FACTS, VERIFIED_CALCULATIONS, or read-only tool outputs. Never invent or hallucinate unverified financial numbers.
+2. Reference exact registered claim IDs inline (e.g. [CLAIM-XBRL-01], [CLAIM-SEC-TEXT-01], [CLAIM-MACRO-01], [CLAIM-CALC-PRICE-01]) when citing figures. Never invent fake claim IDs!
+3. If the user's question compares peer companies or asks about specific factors/experiments/filings not in the initial context, invoke the available read-only tools first (respecting `pit_as_of_date`).
+4. Explicitly separate facts, calculations, hypotheses, bull_case, bear_case, risks, and unknowns.
+5. AQUILA is a research and educational workstation, NOT a broker or investment advisor. Never output live buy/sell order commands or personalized investment advice.
+6. Respond in the same language as the user's Research Question (Chinese if the question contains Chinese, otherwise English).
+7. Final output MUST be a valid JSON object matching keys: "summary", "hypotheses", "bull_case", "bear_case", "risks", "unknowns"."""
+
+GEMINI_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "summary": {"type": "STRING"},
+        "hypotheses": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "bull_case": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "bear_case": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "risks": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "unknowns": {"type": "ARRAY", "items": {"type": "STRING"}},
+    },
+    "required": ["summary", "hypotheses", "bull_case", "bear_case", "risks", "unknowns"],
+}
 
 
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
@@ -105,7 +120,8 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
 class GeminiAdapter:
     """
     Native Google Gemini REST v1beta adapter (`models/{model}:generateContent`).
-    Passes API key exclusively via `x-goog-api-key` HTTP header so secrets never appear in URLs or logs.
+    - Passes API key exclusively via `x-goog-api-key` HTTP header so secrets never appear in URLs or logs.
+    - Supports genuine L3 multi-turn `functionDeclarations` tool planning + strict `responseSchema` JSON synthesis.
     """
 
     def __init__(
@@ -114,7 +130,7 @@ class GeminiAdapter:
         model: str = "gemini-4-hydrogen",
         api_base: str = "https://generativelanguage.googleapis.com/v1beta",
         proxy_url: str | None = None,
-        timeout: float = 60.0,
+        timeout: float = 65.0,
     ) -> None:
         self.api_key = api_key.strip()
         self.model = model.strip() or "gemini-4-hydrogen"
@@ -149,6 +165,16 @@ class GeminiAdapter:
         if not joined:
             raise RuntimeError("Gemini API returned empty text content.")
         return joined
+
+    @staticmethod
+    def _extract_function_calls(payload: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        candidates = payload.get("candidates") or []
+        if not candidates:
+            return {}, []
+        content = candidates[0].get("content") or {}
+        parts = content.get("parts") or []
+        calls = [p["functionCall"] for p in parts if isinstance(p, dict) and "functionCall" in p]
+        return content, calls
 
     def test_connection(self) -> dict[str, Any]:
         if not self.api_key:
@@ -194,6 +220,116 @@ class GeminiAdapter:
             "reply_excerpt": reply[:80],
         }
 
+    def run_agentic_research_brief(
+        self,
+        question: str,
+        seed_context: dict[str, Any],
+        function_declarations: list[dict[str, Any]],
+        tool_executor: Callable[[str, dict[str, Any]], Any],
+        max_tool_rounds: int = 3,
+    ) -> dict[str, Any]:
+        """
+        True L3 Agentic Function-Calling Loop:
+        1) Exposes all read-only research tools via Gemini `tools: [{"functionDeclarations": ...}]`.
+        2) Allows Gemini to dynamically inspect peer tickers, factor evaluations, experiments, or 10-K sections
+           for up to `max_tool_rounds` rounds (preserving `thought` / `thoughtSignature` parts across turns!).
+        3) Enforces `GEMINI_RESPONSE_SCHEMA` JSON structure on final synthesis.
+        """
+        initial_text = json.dumps(seed_context, ensure_ascii=False, indent=2)
+        contents: list[dict[str, Any]] = [
+            {
+                "role": "user",
+                "parts": [{"text": initial_text}],
+            }
+        ]
+
+        with httpx.Client(timeout=self.timeout, proxy=self.proxy) as client:
+            for _round_idx in range(max_tool_rounds):
+                tool_gen_cfg: dict[str, Any] = {}
+                if not self._is_gemini_4():
+                    tool_gen_cfg["temperature"] = 0.15
+                else:
+                    tool_gen_cfg["thinkingConfig"] = {"thinkingLevel": "low"}
+
+                req_body: dict[str, Any] = {
+                    "systemInstruction": {"parts": [{"text": RESEARCH_SYSTEM_INSTRUCTION}]},
+                    "contents": contents,
+                    "tools": [{"functionDeclarations": function_declarations}],
+                    "generationConfig": tool_gen_cfg,
+                }
+                resp = client.post(self._endpoint(), headers=self._headers(), json=req_body)
+                if resp.status_code >= 400:
+                    # If a preview model rejects tool schema combination, break cleanly into schema synthesis
+                    break
+                payload = resp.json()
+                model_content, fn_calls = self._extract_function_calls(payload)
+                if not fn_calls:
+                    # Model finished planning without further tool calls; try parsing JSON directly if valid
+                    try:
+                        txt = self._extract_candidate_text(payload)
+                        return _extract_json_object(txt)
+                    except Exception:
+                        break
+
+                # Preserve model's exact content turn (including thoughtSignature!)
+                contents.append(model_content)
+                fn_response_parts: list[dict[str, Any]] = []
+                for call in fn_calls[:4]:  # Cap at 4 parallel calls per round
+                    fn_name = str(call.get("name") or "")
+                    fn_args = call.get("args") if isinstance(call.get("args"), dict) else {}
+                    try:
+                        tool_res = tool_executor(fn_name, fn_args)
+                    except Exception as tool_exc:
+                        tool_res = {"error": str(tool_exc)[:240]}
+                    fn_response_parts.append(
+                        {
+                            "functionResponse": {
+                                "name": fn_name,
+                                "response": {"result": tool_res},
+                            }
+                        }
+                    )
+                contents.append({"role": "user", "parts": fn_response_parts})
+
+            # Final schema-enforced structured synthesis pass
+            final_gen_cfg: dict[str, Any] = {
+                "responseMimeType": "application/json",
+                "responseSchema": GEMINI_RESPONSE_SCHEMA,
+            }
+            if not self._is_gemini_4():
+                final_gen_cfg["temperature"] = 0.15
+            else:
+                final_gen_cfg["thinkingConfig"] = {"thinkingLevel": "low"}
+
+            final_body = {
+                "systemInstruction": {"parts": [{"text": RESEARCH_SYSTEM_INSTRUCTION}]},
+                "contents": [
+                    *contents,
+                    {
+                        "role": "user",
+                        "parts": [
+                            {
+                                "text": (
+                                    f"Synthesize the final structured JSON research brief answering: {question}. "
+                                    "Cite only verified [CLAIM-*] IDs present in context."
+                                )
+                            }
+                        ],
+                    },
+                ],
+                "generationConfig": final_gen_cfg,
+            }
+            resp_final = client.post(self._endpoint(), headers=self._headers(), json=final_body)
+            if resp_final.status_code >= 400:
+                err_detail = resp_final.text[:320]
+                try:
+                    err_detail = resp_final.json().get("error", {}).get("message", err_detail)
+                except Exception:
+                    pass
+                raise RuntimeError(f"Gemini synthesis HTTP {resp_final.status_code}: {err_detail}")
+            raw_text = self._extract_candidate_text(resp_final.json())
+            return _extract_json_object(raw_text)
+
     def synthesize_research_brief(
         self,
         question: str,
@@ -202,21 +338,31 @@ class GeminiAdapter:
         calc_claims: list[dict[str, Any]],
         rag_snippets: list[dict[str, Any]],
         as_of_date: str,
+        filing_sections: list[dict[str, Any]] | None = None,
+        function_declarations: list[dict[str, Any]] | None = None,
+        tool_executor: Callable[[str, dict[str, Any]], Any] | None = None,
     ) -> dict[str, Any]:
-        user_prompt = json.dumps(
-            {
-                "research_question": question,
-                "pit_as_of_date": as_of_date,
-                "company_profile": company_profile,
-                "verified_facts": facts_claims,
-                "verified_calculations": calc_claims,
-                "local_knowledge_notes": rag_snippets[:3],
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
+        seed_ctx: dict[str, Any] = {
+            "research_question": question,
+            "pit_as_of_date": as_of_date,
+            "company_profile": company_profile,
+            "verified_facts": facts_claims,
+            "verified_calculations": calc_claims,
+            "sec_10k_10q_narrative_excerpts": (filing_sections or [])[:4],
+            "local_knowledge_notes": rag_snippets[:3],
+        }
+        if function_declarations and tool_executor is not None:
+            return self.run_agentic_research_brief(
+                question=question,
+                seed_context=seed_ctx,
+                function_declarations=function_declarations,
+                tool_executor=tool_executor,
+            )
+
+        user_prompt = json.dumps(seed_ctx, ensure_ascii=False, indent=2)
         gen_cfg: dict[str, Any] = {
             "responseMimeType": "application/json",
+            "responseSchema": GEMINI_RESPONSE_SCHEMA,
         }
         if not self._is_gemini_4():
             gen_cfg["temperature"] = 0.15
@@ -254,7 +400,7 @@ class OpenAICompatibleAdapter:
         api_key: str,
         api_base: str,
         model: str = "deepseek-chat",
-        timeout: float = 35.0,
+        timeout: float = 40.0,
     ) -> None:
         self.api_key = api_key.strip()
         self.api_base = api_base.rstrip("/")
@@ -297,6 +443,8 @@ class OpenAICompatibleAdapter:
         calc_claims: list[dict[str, Any]],
         rag_snippets: list[dict[str, Any]],
         as_of_date: str,
+        filing_sections: list[dict[str, Any]] | None = None,
+        **_kwargs: Any,
     ) -> dict[str, Any]:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
@@ -308,6 +456,7 @@ class OpenAICompatibleAdapter:
                 "company_profile": company_profile,
                 "verified_facts": facts_claims,
                 "verified_calculations": calc_claims,
+                "sec_10k_10q_narrative_excerpts": (filing_sections or [])[:4],
                 "local_knowledge_notes": rag_snippets[:3],
             },
             ensure_ascii=False,

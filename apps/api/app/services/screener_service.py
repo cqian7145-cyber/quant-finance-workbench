@@ -1,24 +1,24 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from adapters.sec.companyfacts import compute_pit_ttm_flow, compute_pit_yoy_revenue_growth
 from app.core.security import validate_screener_rule
-from app.models.entities import DailyBar, Dataset, FinancialFact, SavedScreener, Security
+from app.models.entities import CorporateAction, DailyBar, Dataset, FinancialFact, SavedScreener, Security
 
 
-def compute_security_snapshot(db: Session, sec: Security) -> dict[str, Any]:
-    bars = db.scalars(
-        select(DailyBar)
-        .where(DailyBar.security_id == sec.security_id)
-        .order_by(desc(DailyBar.trade_date))
-        .limit(65)
-    ).all()
-
+def _build_snapshot_from_preloaded(
+    sec: Security,
+    bars_desc: list[DailyBar],
+    facts_asc: list[FinancialFact],
+    splits_asc: list[tuple[date, float]],
+) -> dict[str, Any]:
     latest_close: float | None = None
+    unadj_latest_close: float | None = None
     latest_date: str | None = None
     source_name: str | None = None
     dollar_volume: float | None = None
@@ -26,60 +26,74 @@ def compute_security_snapshot(db: Session, sec: Security) -> dict[str, Any]:
     ret_60d: float | None = None
     vol_20d: float | None = None
 
-    if bars:
-        latest_bar = bars[0]
+    if bars_desc:
+        latest_bar = bars_desc[0]
         latest_close = float(latest_bar.close_raw or 0.0)
+        fut_mult = 1.0
+        for ex_dt, ratio in splits_asc:
+            if ex_dt > latest_bar.trade_date:
+                fut_mult *= ratio
+        unadj_latest_close = latest_close * fut_mult
         latest_date = latest_bar.trade_date.isoformat()
         source_name = latest_bar.source_name
-        recent_20 = bars[:20]
+        recent_20 = bars_desc[:20]
         dollar_volume = float(
             sum(float(b.close_raw or 0.0) * int(b.volume or 0) for b in recent_20) / len(recent_20)
         )
-        if len(bars) > 20 and float(bars[20].adjusted_close or 0) > 0:
-            ret_20d = (float(bars[0].adjusted_close) / float(bars[20].adjusted_close)) - 1.0
-        if len(bars) > 60 and float(bars[60].adjusted_close or 0) > 0:
-            ret_60d = (float(bars[0].adjusted_close) / float(bars[60].adjusted_close)) - 1.0
-        if len(bars) >= 21:
-            closes = [float(b.adjusted_close or b.close_raw or 0.0) for b in reversed(bars[:21])]
+        if len(bars_desc) > 20 and float(bars_desc[20].adjusted_close or 0) > 0:
+            ret_20d = (float(bars_desc[0].adjusted_close) / float(bars_desc[20].adjusted_close)) - 1.0
+        if len(bars_desc) > 60 and float(bars_desc[60].adjusted_close or 0) > 0:
+            ret_60d = (float(bars_desc[0].adjusted_close) / float(bars_desc[60].adjusted_close)) - 1.0
+        if len(bars_desc) >= 21:
+            closes = [float(b.adjusted_close or b.close_raw or 0.0) for b in reversed(bars_desc[:21])]
             rets = [(closes[i] / closes[i - 1]) - 1.0 for i in range(1, len(closes)) if closes[i - 1] > 0]
             if len(rets) >= 5:
                 mean_r = sum(rets) / len(rets)
                 var_r = sum((r - mean_r) ** 2 for r in rets) / (len(rets) - 1)
                 vol_20d = math.sqrt(var_r) * math.sqrt(252.0)
 
-    # Latest disclosed PIT facts
-    facts = db.scalars(
-        select(FinancialFact)
-        .where(
-            FinancialFact.security_id == sec.security_id,
-            FinancialFact.canonical_metric.in_(
-                ["revenue", "gross_profit", "net_income", "stockholders_equity", "shares_outstanding"]
-            ),
-        )
-        .order_by(FinancialFact.period_end.asc(), FinancialFact.available_at.asc())
-    ).all()
-
     by_m: dict[str, list[FinancialFact]] = {}
-    for f in facts:
+    for f in facts_asc:
         if f.canonical_metric:
             by_m.setdefault(f.canonical_metric, []).append(f)
 
-    def _annualized_flow(flist: list[FinancialFact]) -> float | None:
-        if not flist:
-            return None
-        lf = flist[-1]
-        val = float(lf.value)
-        if lf.period_start and lf.period_end:
-            days = (lf.period_end - lf.period_start).days
-            if 70 <= days <= 115:
-                return val * 4.0
-        return val
+    def _latest_instant(metric_name: str) -> tuple[float | None, date | None]:
+        items = by_m.get(metric_name) or []
+        if not items:
+            return None, None
+        return float(items[-1].value), items[-1].period_end
 
-    shares = float(by_m["shares_outstanding"][-1].value) if by_m.get("shares_outstanding") else None
-    equity = float(by_m["stockholders_equity"][-1].value) if by_m.get("stockholders_equity") else None
-    ann_rev = _annualized_flow(by_m.get("revenue", []))
-    ann_gp = _annualized_flow(by_m.get("gross_profit", []))
-    ann_ni = _annualized_flow(by_m.get("net_income", []))
+    shares_raw, shares_dt = _latest_instant("shares_outstanding")
+    if shares_raw is None:
+        shares_raw, shares_dt = _latest_instant("shares_diluted")
+    shares_diluted_raw, diluted_dt = _latest_instant("shares_diluted")
+
+    # Adjust historical SEC shares forward by any stock split that occurred AFTER the share-count period_end
+    # so `latest_close * adjusted_shares` (and DCF per-share dilution) is 100% split-consistent!
+    def _align_shares_to_latest(sh_val: float | None, sh_end: date | None) -> float | None:
+        if sh_val is None or sh_val <= 0:
+            return None
+        if sh_end is None or not bars_desc:
+            return sh_val
+        latest_bar_dt = bars_desc[0].trade_date
+        mult = 1.0
+        for ex_dt, ratio in splits_asc:
+            if sh_end < ex_dt <= latest_bar_dt:
+                mult *= ratio
+        return sh_val * mult
+
+    shares = _align_shares_to_latest(shares_raw, shares_dt)
+    shares_diluted = _align_shares_to_latest(shares_diluted_raw, diluted_dt) or shares
+    equity, _ = _latest_instant("stockholders_equity")
+    cash_eq, _ = _latest_instant("cash_and_equivalents")
+    lt_debt, _ = _latest_instant("long_term_debt")
+
+    ann_rev, rev_basis = compute_pit_ttm_flow(by_m.get("revenue", []))
+    ann_gp, _ = compute_pit_ttm_flow(by_m.get("gross_profit", []))
+    ann_ni, ni_basis = compute_pit_ttm_flow(by_m.get("net_income", []))
+    ttm_ocf, ocf_basis = compute_pit_ttm_flow(by_m.get("operating_cash_flow", []))
+    ttm_capex, _ = compute_pit_ttm_flow(by_m.get("capex", []))
+    ttm_fcf = (ttm_ocf - abs(ttm_capex or 0.0)) if ttm_ocf is not None else None
 
     mkt_cap = (latest_close * shares) if (latest_close and shares and shares > 0) else None
     pe_ratio = (mkt_cap / ann_ni) if (mkt_cap and ann_ni and ann_ni > 0) else None
@@ -87,20 +101,7 @@ def compute_security_snapshot(db: Session, sec: Security) -> dict[str, Any]:
     roe = (ann_ni / equity) if (ann_ni is not None and equity and equity > 0) else None
     gross_margin = (ann_gp / ann_rev) if (ann_gp is not None and ann_rev and ann_rev > 0) else None
     net_margin = (ann_ni / ann_rev) if (ann_ni is not None and ann_rev and ann_rev > 0) else None
-
-    rev_growth: float | None = None
-    revs = by_m.get("revenue", [])
-    if len(revs) >= 2:
-        latest_r = revs[-1]
-        ldays = (latest_r.period_end - latest_r.period_start).days if (latest_r.period_start and latest_r.period_end) else 365
-        priors = [
-            r
-            for r in revs[:-1]
-            if 320 <= (latest_r.period_end - r.period_end).days <= 410
-            and (not (r.period_start and r.period_end) or abs((r.period_end - r.period_start).days - ldays) <= 35)
-        ]
-        if priors and abs(float(priors[-1].value)) > 0:
-            rev_growth = (float(latest_r.value) - float(priors[-1].value)) / abs(float(priors[-1].value))
+    rev_growth = compute_pit_yoy_revenue_growth(by_m.get("revenue", []))
 
     return {
         "security_id": sec.security_id,
@@ -113,6 +114,7 @@ def compute_security_snapshot(db: Session, sec: Security) -> dict[str, Any]:
         "latest_date": latest_date,
         "price_source": source_name,
         "latest_close": round(latest_close, 4) if latest_close is not None else None,
+        "unadjusted_close": round(unadj_latest_close, 4) if unadj_latest_close is not None else None,
         "dollar_volume": round(dollar_volume, 2) if dollar_volume is not None else None,
         "return_20d": round(ret_20d, 6) if ret_20d is not None else None,
         "return_60d": round(ret_60d, 6) if ret_60d is not None else None,
@@ -124,7 +126,67 @@ def compute_security_snapshot(db: Session, sec: Security) -> dict[str, Any]:
         "revenue_growth_yoy": round(rev_growth, 6) if rev_growth is not None else None,
         "gross_margin": round(gross_margin, 6) if gross_margin is not None else None,
         "net_margin": round(net_margin, 6) if net_margin is not None else None,
+        # Rich TTM & EV-to-Equity bridge fields for Company DCF Valuation Sandbox!
+        "ttm_revenue": round(ann_rev, 2) if ann_rev is not None else None,
+        "ttm_net_income": round(ann_ni, 2) if ann_ni is not None else None,
+        "ttm_operating_cash_flow": round(ttm_ocf, 2) if ttm_ocf is not None else None,
+        "ttm_capex": round(abs(ttm_capex), 2) if ttm_capex is not None else None,
+        "ttm_free_cash_flow": round(ttm_fcf, 2) if ttm_fcf is not None else None,
+        "ttm_flow_basis": ocf_basis if ttm_ocf is not None else (ni_basis or rev_basis),
+        "cash_and_equivalents": round(cash_eq, 2) if cash_eq is not None else None,
+        "total_debt": round(lt_debt, 2) if lt_debt is not None else None,
+        "net_debt": round((lt_debt or 0.0) - (cash_eq or 0.0), 2) if (lt_debt is not None or cash_eq is not None) else None,
+        "shares_diluted_aligned": round(shares_diluted, 2) if shares_diluted is not None else None,
     }
+
+
+def compute_security_snapshot(db: Session, sec: Security) -> dict[str, Any]:
+    bars = list(
+        db.scalars(
+            select(DailyBar)
+            .where(DailyBar.security_id == sec.security_id)
+            .order_by(desc(DailyBar.trade_date))
+            .limit(65)
+        ).all()
+    )
+    facts = list(
+        db.scalars(
+            select(FinancialFact)
+            .where(
+                FinancialFact.security_id == sec.security_id,
+                FinancialFact.canonical_metric.in_(
+                    [
+                        "revenue",
+                        "gross_profit",
+                        "net_income",
+                        "operating_cash_flow",
+                        "capex",
+                        "stockholders_equity",
+                        "cash_and_equivalents",
+                        "long_term_debt",
+                        "shares_outstanding",
+                        "shares_diluted",
+                    ]
+                ),
+            )
+            .order_by(FinancialFact.period_end.asc(), FinancialFact.available_at.asc())
+        ).all()
+    )
+    splits = [
+        (sp.ex_date, float(sp.ratio))
+        for sp in db.scalars(
+            select(CorporateAction)
+            .where(
+                CorporateAction.security_id == sec.security_id,
+                CorporateAction.action_type == "SPLIT",
+                CorporateAction.ex_date.is_not(None),
+                CorporateAction.ratio.is_not(None),
+            )
+            .order_by(CorporateAction.ex_date.asc())
+        ).all()
+        if sp.ex_date and sp.ratio and float(sp.ratio) > 0
+    ]
+    return _build_snapshot_from_preloaded(sec, bars, facts, splits)
 
 
 def _rule_matches(row: dict[str, Any], field: str, op: str, val: Any) -> bool:
@@ -159,6 +221,9 @@ def execute_screener(
     only_with_prices: bool = False,
     save_name: str | None = None,
 ) -> dict[str, Any]:
+    """
+    Executes whitelisted parameterized stock screen in 3 batched SQL queries (eliminating 2N+1 query storm!).
+    """
     logic_norm = logic.strip().upper()
     if logic_norm not in {"AND", "OR"}:
         logic_norm = "AND"
@@ -173,11 +238,73 @@ def execute_screener(
     stmt = select(Security).where(Security.status == "ACTIVE")
     if universe_code == "US_CORE_50_STATIC":
         stmt = stmt.where(Security.asset_type == "COMMON_STOCK")
-    securities = db.scalars(stmt.order_by(Security.canonical_symbol.asc())).all()
+    securities = list(db.scalars(stmt.order_by(Security.canonical_symbol.asc())).all())
+    sec_ids = [s.security_id for s in securities]
+
+    bars_by_sec: dict[str, list[DailyBar]] = {}
+    facts_by_sec: dict[str, list[FinancialFact]] = {}
+    splits_by_sec: dict[str, list[tuple[date, float]]] = {}
+
+    if sec_ids:
+        # Batch 1: recent bars (ordered descending per security, capped at 65 in memory)
+        all_bars = db.scalars(
+            select(DailyBar)
+            .where(DailyBar.security_id.in_(sec_ids))
+            .order_by(DailyBar.security_id.asc(), desc(DailyBar.trade_date))
+        ).all()
+        for b in all_bars:
+            blist = bars_by_sec.setdefault(b.security_id, [])
+            if len(blist) < 65:
+                blist.append(b)
+
+        # Batch 2: canonical financial facts
+        all_facts = db.scalars(
+            select(FinancialFact)
+            .where(
+                FinancialFact.security_id.in_(sec_ids),
+                FinancialFact.canonical_metric.in_(
+                    [
+                        "revenue",
+                        "gross_profit",
+                        "net_income",
+                        "operating_cash_flow",
+                        "capex",
+                        "stockholders_equity",
+                        "cash_and_equivalents",
+                        "long_term_debt",
+                        "shares_outstanding",
+                        "shares_diluted",
+                    ]
+                ),
+            )
+            .order_by(FinancialFact.period_end.asc(), FinancialFact.available_at.asc())
+        ).all()
+        for f in all_facts:
+            facts_by_sec.setdefault(f.security_id, []).append(f)
+
+        # Batch 3: stock split corporate actions
+        all_splits = db.scalars(
+            select(CorporateAction)
+            .where(
+                CorporateAction.security_id.in_(sec_ids),
+                CorporateAction.action_type == "SPLIT",
+                CorporateAction.ex_date.is_not(None),
+                CorporateAction.ratio.is_not(None),
+            )
+            .order_by(CorporateAction.ex_date.asc())
+        ).all()
+        for sp in all_splits:
+            if sp.ex_date and sp.ratio and float(sp.ratio) > 0:
+                splits_by_sec.setdefault(sp.security_id, []).append((sp.ex_date, float(sp.ratio)))
 
     matched: list[dict[str, Any]] = []
     for sec in securities:
-        snap = compute_security_snapshot(db, sec)
+        snap = _build_snapshot_from_preloaded(
+            sec,
+            bars_by_sec.get(sec.security_id, []),
+            facts_by_sec.get(sec.security_id, []),
+            splits_by_sec.get(sec.security_id, []),
+        )
         if only_with_prices and snap["latest_close"] is None:
             continue
         if not rules:

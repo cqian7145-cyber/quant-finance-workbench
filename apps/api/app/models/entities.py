@@ -222,6 +222,34 @@ class Filing(Base):
     ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class FilingSection(Base):
+    __tablename__ = "filing_sections"
+    __table_args__ = (
+        UniqueConstraint("accession_no", "section_code", "chunk_index", name="uq_filing_section_chunk"),
+        Index("idx_filing_sections_pit", "security_id", "section_code", "available_at"),
+        {"schema": "market"},
+    )
+
+    section_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    filing_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("market.filings.filing_id"), nullable=True
+    )
+    security_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("reference.securities.security_id"), nullable=False
+    )
+    accession_no: Mapped[str] = mapped_column(String(32), nullable=False)
+    form_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    section_code: Mapped[str] = mapped_column(String(32), nullable=False)  # ITEM_1A_RISK | ITEM_7_MDA | ITEM_2_MDA
+    section_title: Mapped[str] = mapped_column(String(160), nullable=False)
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    text_content: Mapped[str] = mapped_column(Text, nullable=False)
+    report_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 class FinancialFact(Base):
     __tablename__ = "financial_facts"
     __table_args__ = (
@@ -590,6 +618,29 @@ class PortfolioTransaction(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(String(32), nullable=False, default="MANUAL_SIMULATION")
     simulation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class PortfolioSnapshot(Base):
+    __tablename__ = "portfolio_snapshots"
+    __table_args__ = (
+        UniqueConstraint("portfolio_id", "snapshot_date", name="uq_portfolio_snapshot_day"),
+        Index("idx_portfolio_snapshots_date", "portfolio_id", "snapshot_date"),
+        {"schema": "research"},
+    )
+
+    snapshot_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    portfolio_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("research.portfolios.portfolio_id"), nullable=False
+    )
+    snapshot_date: Mapped[date] = mapped_column(Date, nullable=False)
+    cash_balance: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    positions_value: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    total_equity: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    net_external_flow: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False, default=Decimal("0"))
+    units_outstanding: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+    unit_nav: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
+    twr_cumulative: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 

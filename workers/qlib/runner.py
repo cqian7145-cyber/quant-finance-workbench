@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 import pandas as pd
@@ -39,11 +40,11 @@ def probe_qlib_worker(qlib_python_exe: str, qlib_data_dir: str) -> dict[str, Any
                 "version": f"pyqlib=={qv}, lightgbm=={lv}",
                 "qlib_us_bundle_present": data_dir.exists(),
                 "notes": (
-                    "Isolated Qlib + LightGBM worker verified. "
+                    "Isolated Qlib DataHandlerLP + CSZScoreNorm + LightGBM worker verified. "
                     + (
                         "US Qlib binary bundle found."
                         if data_dir.exists()
-                        else "Using AQUILA Gold Parquet adapter for US equities (default ~/.qlib/qlib_data/us_data not downloaded)."
+                        else "Using AQUILA Gold Parquet StaticDataLoader adapter for US equities."
                     )
                 ),
             }
@@ -69,10 +70,13 @@ def run_qlib_lightgbm_subprocess(
     test_df: pd.DataFrame,
     features: list[str],
     label_col: str,
+    train_target_col: str,
     parameters: dict[str, Any],
     random_seed: int,
     predictions_out: Path,
     model_out: Path,
+    job_ctx: Any = None,
+    timeout_sec: int = 240,
 ) -> dict[str, Any]:
     script_path = Path(__file__).resolve().parent / "subproc_train.py"
     with tempfile.TemporaryDirectory(prefix="aquila_qlib_job_") as tmp_dir:
@@ -96,6 +100,7 @@ def run_qlib_lightgbm_subprocess(
             "test_parquet": str(test_p),
             "features": features,
             "label_col": label_col,
+            "train_target_col": train_target_col,
             "parameters": parameters,
             "random_seed": random_seed,
             "predictions_out": str(predictions_out),
@@ -104,15 +109,31 @@ def run_qlib_lightgbm_subprocess(
         }
         manifest_p.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             [qlib_python_exe, str(script_path), str(manifest_p)],
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=180,
-            check=False,
         )
+        if job_ctx is not None and hasattr(job_ctx, "register_subprocess"):
+            job_ctx.register_subprocess(proc)
+
+        t0 = time.monotonic()
+        try:
+            while proc.poll() is None:
+                if job_ctx is not None and hasattr(job_ctx, "check_cancelled"):
+                    job_ctx.check_cancelled()
+                if time.monotonic() - t0 > timeout_sec:
+                    proc.kill()
+                    raise TimeoutError(f"Qlib worker exceeded {timeout_sec}s timeout.")
+                time.sleep(0.15)
+            out_txt, err_txt = proc.communicate(timeout=5)
+        finally:
+            if job_ctx is not None and hasattr(job_ctx, "unregister_subprocess"):
+                job_ctx.unregister_subprocess(proc)
+
         if proc.returncode != 0 or not result_p.exists():
             raise RuntimeError(
-                f"Isolated Qlib worker exited with code {proc.returncode}:\n{(proc.stderr or proc.stdout)[-2000:]}"
+                f"Isolated Qlib worker exited with code {proc.returncode}:\n{(err_txt or out_txt)[-2000:]}"
             )
         return json.loads(result_p.read_text(encoding="utf-8"))

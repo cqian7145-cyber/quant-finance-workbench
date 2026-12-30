@@ -37,20 +37,17 @@ import { ModelLabPage } from "../features/model-lab/ModelLabPage";
 import { PortfolioPage } from "../features/portfolio/PortfolioPage";
 import { ScreenerPage } from "../features/screener/ScreenerPage";
 import { apiRequest } from "../lib/api";
+import { readUrlState, writeUrlState } from "../lib/router";
+import type { HealthResponse, ModuleId } from "../lib/types";
 
-export type ModuleId =
-  | "dashboard"
-  | "market"
-  | "company"
-  | "screener"
-  | "factor-lab"
-  | "model-lab"
-  | "backtest"
-  | "portfolio"
-  | "ai-research"
-  | "data-center";
+export type { ModuleId };
 
-export const PRIMARY_NAV: { id: ModuleId; label: string; group: string; icon: React.ComponentType<any> }[] = [
+export const PRIMARY_NAV: {
+  id: ModuleId;
+  label: string;
+  group: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
   { id: "dashboard", label: "Dashboard", group: "TERMINAL", icon: LayoutDashboard },
   { id: "market", label: "Market", group: "TERMINAL", icon: BarChart3 },
   { id: "company", label: "Company", group: "TERMINAL", icon: Building2 },
@@ -64,22 +61,43 @@ export const PRIMARY_NAV: { id: ModuleId; label: string; group: string; icon: Re
 ];
 
 export const App: React.FC = () => {
-  const [activeModule, setActiveModule] = useState<ModuleId>("dashboard");
-  const [activeSymbol, setActiveSymbol] = useState("MSFT");
-  const [focusedReportId, setFocusedReportId] = useState<string | null>(null);
+  const initialUrl = readUrlState();
+  const [activeModule, setActiveModuleState] = useState<ModuleId>(initialUrl.module);
+  const [activeSymbol, setActiveSymbolState] = useState<string>(initialUrl.symbol);
+  const [focusedReportId, setFocusedReportIdState] = useState<string | null>(initialUrl.reportId);
   const [dark, setDark] = useState(true);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(true);
   const [commandOpen, setCommandOpen] = useState(false);
   const [aiModalOpen, setAiModalOpen] = useState(false);
 
-  const [health, setHealth] = useState<any>(null);
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+
+  const setActiveModule = (mod: ModuleId) => {
+    setActiveModuleState(mod);
+    writeUrlState({
+      module: mod,
+      tab: mod === "company" ? readUrlState().tab : null,
+      reportId: mod === "ai-research" ? focusedReportId : null,
+    });
+  };
 
   const refreshHealth = () => {
-    apiRequest<any>("/api/v1/health")
+    apiRequest<HealthResponse>("/api/v1/health")
       .then(setHealth)
       .catch(() => setHealth({ status: "offline" }));
   };
+
+  useEffect(() => {
+    const onPopState = () => {
+      const st = readUrlState();
+      setActiveModuleState(st.module);
+      setActiveSymbolState(st.symbol);
+      setFocusedReportIdState(st.reportId);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -101,13 +119,16 @@ export const App: React.FC = () => {
   }, []);
 
   const jumpToCompany = (sym: string) => {
-    setActiveSymbol(sym.toUpperCase());
-    setActiveModule("company");
+    const cleanSym = sym.trim().toUpperCase();
+    setActiveSymbolState(cleanSym);
+    setActiveModuleState("company");
+    writeUrlState({ module: "company", symbol: cleanSym, reportId: null });
   };
 
   const jumpToReport = (reportId: string) => {
-    setFocusedReportId(reportId);
-    setActiveModule("ai-research");
+    setFocusedReportIdState(reportId);
+    setActiveModuleState("ai-research");
+    writeUrlState({ module: "ai-research", reportId });
   };
 
   const activeNavObj = PRIMARY_NAV.find((n) => n.id === activeModule);
@@ -146,7 +167,7 @@ export const App: React.FC = () => {
                   AQUILA
                 </span>
                 <span className="rounded bg-sky-500/15 px-1.5 py-0.2 font-mono text-[9.5px] font-semibold text-sky-400">
-                  v1.0
+                  v1.3
                 </span>
               </div>
               <span className="hidden font-mono text-[10px] text-muted-foreground md:inline">
@@ -227,7 +248,7 @@ export const App: React.FC = () => {
 
       {/* Main 3-Pane Workstation Body */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Left Collapsible Primary Navigation (10 Modules with Framer Motion layoutId pill) */}
+        {/* Left Collapsible Primary Navigation */}
         <motion.nav
           aria-label="Primary Workstation Navigation"
           animate={{ width: navCollapsed ? 60 : 204 }}
@@ -295,7 +316,7 @@ export const App: React.FC = () => {
           </button>
         </motion.nav>
 
-        {/* Center Workspace with Tech Grid Backdrop & Smooth Module Transitions */}
+        {/* Center Workspace */}
         <main className="aquila-grid-bg flex-1 overflow-y-auto">
           <AnimatePresence mode="wait">
             <motion.div
@@ -329,6 +350,7 @@ export const App: React.FC = () => {
               {activeModule === "portfolio" && <PortfolioPage />}
               {activeModule === "ai-research" && (
                 <AiResearchPage
+                  activeSymbol={activeSymbol}
                   focusedReportId={focusedReportId}
                   aiEngine={health?.ai_engine}
                   onOpenAiSettings={() => setAiModalOpen(true)}
@@ -387,14 +409,17 @@ export const App: React.FC = () => {
             </strong>
           </button>
 
-          <span className="hidden lg:inline">DB: {health?.database?.dialect || "N/A"}</span>
+          <span className="hidden lg:inline">
+            DB: {health?.database?.dialect || "N/A"}
+            {health?.database?.wal_enabled ? " (WAL)" : ""}
+          </span>
           <span className="hidden md:inline">
             Bars: <strong className="text-foreground">{health?.counts?.daily_bars ?? 0}</strong> · XBRL:{" "}
             <strong className="text-foreground">{health?.counts?.financial_facts ?? 0}</strong> · Datasets:{" "}
             <strong className="text-foreground">{health?.counts?.datasets ?? 0}</strong>
           </span>
         </div>
-        <div>AQUILA v1.1.0 · Local-First · Live Broker Execution Disabled</div>
+        <div>AQUILA v1.3.0 · Local-First · Live Broker Execution Disabled</div>
       </footer>
     </div>
   );

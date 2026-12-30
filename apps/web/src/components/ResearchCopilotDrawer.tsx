@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowUpRight, ExternalLink, PanelRightClose, ShieldCheck, Sparkles, Terminal } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, ExternalLink, PanelRightClose, ShieldCheck, Sparkles, Terminal } from "lucide-react";
 import { apiRequest } from "../lib/api";
+import type { AiEngineStatus, ResearchReportDetail } from "../lib/types";
 import { AnimatedTabs } from "./ui/AnimatedTabs";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -9,7 +10,7 @@ import { Textarea } from "./ui/Input";
 
 interface Props {
   activeSymbol: string;
-  aiEngine?: any;
+  aiEngine?: AiEngineStatus;
   onOpenAiSettings?: () => void;
   onClose: () => void;
   onOpenFullReport: (reportId: string) => void;
@@ -23,34 +24,41 @@ export const ResearchCopilotDrawer: React.FC<Props> = ({
   onOpenFullReport,
 }) => {
   const [question, setQuestion] = useState(
-    "Summarize latest SEC XBRL fundamentals, macro rate backdrop, and key risks."
+    "Summarize latest SEC XBRL TTM fundamentals, 10-K risk excerpts, macro rate backdrop, and key bear-case risks."
   );
-  const [latestReport, setLatestReport] = useState<any>(null);
+  const [latestReport, setLatestReport] = useState<ResearchReportDetail | null>(null);
   const [tab, setTab] = useState<"evidence" | "tools">("evidence");
   const [busy, setBusy] = useState(false);
 
-  const loadLatest = async () => {
+  const loadLatestForSymbol = async (sym: string) => {
     try {
-      const res = await apiRequest<any>("/api/v1/reports");
-      const first = (res.reports || [])[0];
-      if (first) {
-        const det = await apiRequest<any>(`/api/v1/reports/${first.report_id}`);
+      const res = await apiRequest<{ reports?: { report_id: string; subject_symbol?: string }[] }>(
+        `/api/v1/reports?symbol=${encodeURIComponent(sym)}`
+      );
+      const matching = (res.reports || []).find(
+        (r) => !r.subject_symbol || r.subject_symbol.toUpperCase() === sym.toUpperCase()
+      );
+      if (matching) {
+        const det = await apiRequest<ResearchReportDetail>(`/api/v1/reports/${matching.report_id}`);
         setLatestReport(det);
+      } else {
+        setLatestReport(null);
       }
     } catch {
-      // Ignore on initial boot
+      setLatestReport(null);
     }
   };
 
+  // Automatically synchronize Copilot evidence stream whenever `activeSymbol` changes!
   useEffect(() => {
-    loadLatest();
-  }, []);
+    loadLatestForSymbol(activeSymbol);
+  }, [activeSymbol]);
 
   const runQuickCopilot = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const res = await apiRequest<any>("/api/v1/research/runs", {
+      const res = await apiRequest<{ report?: ResearchReportDetail }>("/api/v1/research/runs", {
         method: "POST",
         body: JSON.stringify({
           symbol: activeSymbol,
@@ -63,6 +71,8 @@ export const ResearchCopilotDrawer: React.FC<Props> = ({
       setBusy(false);
     }
   };
+
+  const citAudit = latestReport?.structured_payload?.citation_audit;
 
   return (
     <motion.aside
@@ -81,7 +91,7 @@ export const ResearchCopilotDrawer: React.FC<Props> = ({
           <div>
             <div className="font-semibold leading-none">Research Copilot</div>
             <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-              Context: <span className="text-sky-400">{activeSymbol}</span>
+              Active Ticker: <span className="font-bold text-sky-400">{activeSymbol}</span>
             </div>
           </div>
         </div>
@@ -104,11 +114,11 @@ export const ResearchCopilotDrawer: React.FC<Props> = ({
         />
         <Button type="submit" variant="primary" size="sm" loading={busy} className="w-full">
           <Sparkles className="h-3.5 w-3.5" />
-          {busy ? "Executing Read-Only Audit..." : `Audit ${activeSymbol} Evidence`}
+          {busy ? "Running L3 Read-Only Audit..." : `Audit ${activeSymbol} Evidence`}
         </Button>
         <div className="flex items-center justify-between text-[10.5px] text-muted-foreground">
           <span className="inline-flex items-center gap-1 text-emerald-500 dark:text-emerald-400">
-            <ShieldCheck className="h-3 w-3" /> Read-only tools
+            <ShieldCheck className="h-3 w-3" /> L3 Read-only tools
           </span>
           {onOpenAiSettings && (
             <button
@@ -154,9 +164,19 @@ export const ResearchCopilotDrawer: React.FC<Props> = ({
             <div className="rounded-xl border border-sky-500/25 bg-sky-500/[0.06] p-3">
               <div className="flex items-center justify-between">
                 <Badge variant="cyan">{latestReport.subject_symbol} Brief</Badge>
-                <span className="font-mono text-[10px] text-muted-foreground">
-                  {latestReport.status}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {citAudit?.integrity_passed && (
+                    <span
+                      className="inline-flex items-center gap-0.5 font-mono text-[9.5px] text-emerald-400"
+                      title="Deterministic Citation Verifier confirmed zero hallucinated claim IDs"
+                    >
+                      <CheckCircle2 className="h-3 w-3" /> Verified
+                    </span>
+                  )}
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {latestReport.status}
+                  </span>
+                </div>
               </div>
               <p className="mt-2 text-[11.5px] leading-relaxed text-foreground/90 line-clamp-4">
                 {latestReport.structured_payload?.summary}
@@ -170,7 +190,7 @@ export const ResearchCopilotDrawer: React.FC<Props> = ({
             </div>
 
             {tab === "evidence"
-              ? (latestReport.evidence || []).map((ev: any, idx: number) => (
+              ? (latestReport.evidence || []).map((ev, idx) => (
                   <motion.div
                     key={ev.evidence_id}
                     initial={{ opacity: 0, y: 6 }}
@@ -201,7 +221,7 @@ export const ResearchCopilotDrawer: React.FC<Props> = ({
                     )}
                   </motion.div>
                 ))
-              : (latestReport.tool_calls || []).map((tc: any, idx: number) => (
+              : (latestReport.tool_calls || []).map((tc, idx) => (
                   <motion.div
                     key={idx}
                     initial={{ opacity: 0, y: 5 }}
@@ -223,7 +243,8 @@ export const ResearchCopilotDrawer: React.FC<Props> = ({
           </>
         ) : (
           <div className="rounded-xl border border-dashed border-border p-6 text-center text-muted-foreground">
-            Run an audit above to populate verified regulatory &amp; market evidence.
+            No evidence dossier generated for <strong className="font-mono text-sky-400">{activeSymbol}</strong> yet.
+            Click <strong>Audit {activeSymbol} Evidence</strong> above to run a read-only regulatory &amp; macro check.
           </div>
         )}
       </div>

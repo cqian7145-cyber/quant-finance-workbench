@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import time
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -13,13 +14,13 @@ def run_tradingagents_cli(
     as_of_date: date,
     output_dir: Path,
     timeout_sec: int = 90,
+    job_ctx: Any = None,
 ) -> dict[str, Any]:
     cli = Path(cli_exe)
     if not cli.exists():
         raise FileNotFoundError(f"TradingAgents CLI not found at {cli_exe}")
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    # Probe CLI help non-interactively first to ensure clean invocation without interactive TUI hang
     help_proc = subprocess.run(
         [str(cli), "--help"],
         capture_output=True,
@@ -37,18 +38,33 @@ def run_tradingagents_cli(
             cmd.extend(["--date", as_of_date.isoformat()])
         if "--output" in help_text:
             cmd.extend(["--output", str(out_md)])
-        proc = subprocess.run(
+
+        proc = subprocess.Popen(
             cmd,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=timeout_sec,
-            check=False,
         )
-        raw_md = out_md.read_text(encoding="utf-8") if out_md.exists() else (proc.stdout or proc.stderr)
+        if job_ctx is not None and hasattr(job_ctx, "register_subprocess"):
+            job_ctx.register_subprocess(proc)
+        t0 = time.monotonic()
+        try:
+            while proc.poll() is None:
+                if job_ctx is not None and hasattr(job_ctx, "check_cancelled"):
+                    job_ctx.check_cancelled()
+                if time.monotonic() - t0 > timeout_sec:
+                    proc.kill()
+                    raise TimeoutError(f"TradingAgents CLI exceeded {timeout_sec}s timeout.")
+                time.sleep(0.15)
+            out_txt, err_txt = proc.communicate(timeout=5)
+        finally:
+            if job_ctx is not None and hasattr(job_ctx, "unregister_subprocess"):
+                job_ctx.unregister_subprocess(proc)
+
+        raw_md = out_md.read_text(encoding="utf-8") if out_md.exists() else (out_txt or err_txt)
         if proc.returncode != 0 and not raw_md.strip():
-            raise RuntimeError(f"TradingAgents CLI exited {proc.returncode}: {proc.stderr[:600]}")
+            raise RuntimeError(f"TradingAgents CLI exited {proc.returncode}: {err_txt[:600]}")
     else:
-        # Interactive TUI detected (v0.7.1 rich TUI); record CLI availability & capture non-blocking diagnostic note
         raw_md = (
             f"# {symbol.upper()} TradingAgents CLI Diagnostic Note ({as_of_date.isoformat()})\n\n"
             f"- Detected `tradingagents` CLI binary at `{cli_exe}`.\n"

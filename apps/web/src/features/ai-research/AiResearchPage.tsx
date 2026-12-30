@@ -6,30 +6,37 @@ import { Card, CardContent, CardHeader, CardTitle, SpotlightCard } from "../../c
 import { Input, Select, Textarea } from "../../components/ui/Input";
 import { PageTransition, SectionHeader } from "../../components/ui/PageTransition";
 import { apiRequest } from "../../lib/api";
+import type { AiEngineStatus, ResearchReportDetail } from "../../lib/types";
 
 interface Props {
+  activeSymbol?: string;
   focusedReportId?: string | null;
-  aiEngine?: any;
+  aiEngine?: AiEngineStatus;
   onOpenAiSettings?: () => void;
 }
 
 export const AiResearchPage: React.FC<Props> = ({
+  activeSymbol,
   focusedReportId,
   aiEngine,
   onOpenAiSettings,
 }) => {
   const [reports, setReports] = useState<any[]>([]);
-  const [activeReport, setActiveReport] = useState<any>(null);
-  const [tools, setTools] = useState<any[]>([]);
-  const [symbol, setSymbol] = useState("MSFT");
+  const [activeReport, setActiveReport] = useState<ResearchReportDetail | null>(null);
+  const [tools, setTools] = useState<{ name: string }[]>([]);
+  const [symbol, setSymbol] = useState(activeSymbol || "MSFT");
   const [asOfDate, setAsOfDate] = useState("");
   const [engine, setEngine] = useState("research_director");
   const [question, setQuestion] = useState(
-    "Analyze SEC revenue & operating cash flow trends, balance-sheet resilience, macro rate sensitivity, and key bear-case risks."
+    "Analyze SEC TTM revenue & operating cash flow trends, 10-K risk factors, balance-sheet resilience, macro rate sensitivity, and key bear-case risks."
   );
   const [busy, setBusy] = useState(false);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeSymbol) setSymbol(activeSymbol);
+  }, [activeSymbol]);
 
   const loadList = async () => {
     try {
@@ -42,7 +49,7 @@ export const AiResearchPage: React.FC<Props> = ({
       setTools(toolRes.tools || []);
       const targetId = focusedReportId || (list[0] && list[0].report_id);
       if (targetId) {
-        const det = await apiRequest<any>(`/api/v1/reports/${targetId}`);
+        const det = await apiRequest<ResearchReportDetail>(`/api/v1/reports/${targetId}`);
         setActiveReport(det);
       }
     } catch (e: any) {
@@ -59,7 +66,7 @@ export const AiResearchPage: React.FC<Props> = ({
     setError(null);
     setExportMsg(null);
     try {
-      const res = await apiRequest<any>("/api/v1/research/runs", {
+      const res = await apiRequest<{ report?: ResearchReportDetail }>("/api/v1/research/runs", {
         method: "POST",
         body: JSON.stringify({
           symbol: symbol.toUpperCase(),
@@ -79,10 +86,14 @@ export const AiResearchPage: React.FC<Props> = ({
 
   const approveReport = async () => {
     if (!activeReport) return;
-    const det = await apiRequest<any>(`/api/v1/reports/${activeReport.report_id}/review`, {
-      method: "POST",
-      body: JSON.stringify({ status: "APPROVED" }),
-    });
+    setError(null);
+    const det = await apiRequest<ResearchReportDetail>(
+      `/api/v1/reports/${activeReport.report_id}/review`,
+      {
+        method: "POST",
+        body: JSON.stringify({ status: "APPROVED" }),
+      }
+    );
     setActiveReport(det);
     await loadList();
   };
@@ -92,7 +103,7 @@ export const AiResearchPage: React.FC<Props> = ({
     setError(null);
     setExportMsg(null);
     try {
-      const res = await apiRequest<any>(
+      const res = await apiRequest<{ obsidian_path: string }>(
         `/api/v1/reports/${activeReport.report_id}/export-obsidian`,
         {
           method: "POST",
@@ -107,13 +118,15 @@ export const AiResearchPage: React.FC<Props> = ({
   };
 
   const sp = activeReport?.structured_payload || {};
+  const citAudit = sp.citation_audit;
+  const isApproved = activeReport?.status === "APPROVED" || activeReport?.status === "ARCHIVED";
 
   return (
     <PageTransition>
       <SectionHeader
-        badge="EVIDENCE-BACKED MULTI-AGENT ORCHESTRATOR"
-        title="AI Research Director & Gemini Synthesis"
-        subtitle="Read-only tool sandbox · Separates Facts, Calculations, Hypotheses, Bull/Bear Cases & Unknowns · SHA-256 Evidence Ledger & Obsidian export"
+        badge="L3 FUNCTION-CALLING & CITATION-VERIFIED ORCHESTRATOR"
+        title="AI Research Director & Gemini L3 Synthesis"
+        subtitle="Gemini native read-only functionDeclarations · 10-K Item 1A/MD&A + TTM XBRL · Deterministic Citation Verifier · Human-approved Obsidian archival"
         actions={
           onOpenAiSettings && (
             <Button
@@ -156,7 +169,7 @@ export const AiResearchPage: React.FC<Props> = ({
               onChange={(e) => setEngine(e.target.value)}
               className="font-mono"
             >
-              <option value="research_director">AQUILA Research Director (Read-Only Evidence Tools)</option>
+              <option value="research_director">AQUILA L3 Research Director (Read-Only Tools + Verifier)</option>
               <option value="tradingagents">Research Director + TradingAgents CLI Adapter</option>
             </Select>
           </label>
@@ -208,7 +221,7 @@ export const AiResearchPage: React.FC<Props> = ({
                 key={r.report_id}
                 interactive
                 onClick={async () => {
-                  const det = await apiRequest<any>(`/api/v1/reports/${r.report_id}`);
+                  const det = await apiRequest<ResearchReportDetail>(`/api/v1/reports/${r.report_id}`);
                   setActiveReport(det);
                 }}
                 className={`p-3 text-xs ${
@@ -239,24 +252,39 @@ export const AiResearchPage: React.FC<Props> = ({
                   <h2 className="text-base font-semibold text-foreground">{activeReport.title}</h2>
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
                     <span>ID: {activeReport.report_id.slice(0, 12)}</span>
-                    <Badge variant={activeReport.status === "APPROVED" ? "emerald" : "amber"}>
+                    <Badge variant={isApproved ? "emerald" : "amber"}>
                       {activeReport.status}
                     </Badge>
                     <Badge variant="cyan">
                       Evidence Citations: {activeReport.evidence?.length || 0}
                     </Badge>
+                    {citAudit && (
+                      <Badge variant={citAudit.integrity_passed ? "emerald" : "amber"}>
+                        Citation Verifier: {citAudit.integrity_passed ? "PASSED" : "SANITIZED"}
+                      </Badge>
+                    )}
                     {sp.ai_engine && (
                       <Badge variant="purple">Synthesizer: {sp.ai_engine}</Badge>
                     )}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  {activeReport.status !== "APPROVED" && (
+                  {!isApproved && (
                     <Button variant="emerald" size="sm" onClick={approveReport}>
                       <CheckCircle2 className="h-3.5 w-3.5" /> Approve Draft
                     </Button>
                   )}
-                  <Button variant="outline" size="sm" onClick={exportToObsidian}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={exportToObsidian}
+                    disabled={!isApproved}
+                    title={
+                      isApproved
+                        ? "Export approved dossier to local Obsidian Vault"
+                        : "Approve Draft first before exporting to formal Obsidian Vault"
+                    }
+                  >
                     <BookCheck className="h-3.5 w-3.5" /> Export to Obsidian
                   </Button>
                 </div>
@@ -275,9 +303,9 @@ export const AiResearchPage: React.FC<Props> = ({
               <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
                 <div className="rounded-xl border border-border/80 bg-background/50 p-3.5 space-y-2">
                   <div className="font-semibold text-emerald-400">
-                    Verified Regulatory &amp; Macro Facts
+                    Verified Regulatory, 10-K Text &amp; Macro Facts
                   </div>
-                  {(sp.facts || []).map((f: any) => (
+                  {(sp.facts || []).map((f) => (
                     <div key={f.claim_id} className="text-[11.5px] leading-relaxed text-muted-foreground">
                       <code className="font-semibold text-sky-400">[{f.claim_id}]</code> {f.text}{" "}
                       {f.source_url && (
@@ -298,7 +326,7 @@ export const AiResearchPage: React.FC<Props> = ({
                   <div className="font-semibold text-sky-400">
                     Reproducible AQUILA Calculations
                   </div>
-                  {(sp.calculations || []).map((c: any) => (
+                  {(sp.calculations || []).map((c) => (
                     <div key={c.claim_id} className="text-[11.5px] leading-relaxed text-muted-foreground">
                       <code className="font-semibold text-amber-400">[{c.claim_id}]</code> {c.text}
                     </div>
@@ -307,7 +335,7 @@ export const AiResearchPage: React.FC<Props> = ({
 
                 <div className="rounded-xl border border-border/80 bg-background/50 p-3.5 space-y-1.5">
                   <div className="font-semibold text-indigo-400">Hypotheses &amp; Bull Case</div>
-                  {[...(sp.hypotheses || []), ...(sp.bull_case || [])].map((h: string, i: number) => (
+                  {[...(sp.hypotheses || []), ...(sp.bull_case || [])].map((h, i) => (
                     <div key={i} className="text-[11.5px] leading-relaxed text-muted-foreground">
                       • {h}
                     </div>
@@ -318,7 +346,7 @@ export const AiResearchPage: React.FC<Props> = ({
                   <div className="font-semibold text-rose-400">
                     Counter-Evidence, Risks &amp; Unknowns
                   </div>
-                  {[...(sp.bear_case || []), ...(sp.unknowns || [])].map((r: string, i: number) => (
+                  {[...(sp.bear_case || []), ...(sp.risks || []), ...(sp.unknowns || [])].map((r, i) => (
                     <div key={i} className="text-[11.5px] leading-relaxed text-muted-foreground">
                       • {r}
                     </div>
@@ -344,7 +372,7 @@ export const AiResearchPage: React.FC<Props> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {(activeReport.evidence || []).map((ev: any) => (
+                      {(activeReport.evidence || []).map((ev) => (
                         <tr key={ev.evidence_id}>
                           <td className="font-semibold text-sky-400">{ev.claim_id}</td>
                           <td>
@@ -362,7 +390,7 @@ export const AiResearchPage: React.FC<Props> = ({
                 </div>
 
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                  {(activeReport.tool_calls || []).map((tc: any, idx: number) => (
+                  {(activeReport.tool_calls || []).map((tc, idx) => (
                     <Badge key={idx} variant="secondary">
                       {tc.tool_name} ({tc.duration_ms}ms · {tc.status})
                     </Badge>

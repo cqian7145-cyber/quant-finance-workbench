@@ -3,7 +3,9 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import subprocess
 import tempfile
+import threading
 import traceback
 import uuid
 from collections.abc import Callable
@@ -25,13 +27,25 @@ def utcnow() -> datetime:
 
 
 class JobContext:
-    """Cooperative context passed to workers for progress, heartbeats, cancellation, and atomic artifact writes."""
+    """
+    Cooperative + preemptive subprocess context passed to workers for progress,
+    heartbeats, child process registration/termination, and atomic artifact writes.
+    """
 
-    def __init__(self, job_id: str, worker_id: str) -> None:
+    def __init__(self, job_id: str, worker_id: str, manager: "JobManager | None" = None) -> None:
         self.job_id = job_id
         self.worker_id = worker_id
+        self._manager = manager
 
-    def update_progress(self, progress: int) -> None:
+    def register_subprocess(self, proc: subprocess.Popen[Any]) -> None:
+        if self._manager is not None:
+            self._manager._register_proc(self.job_id, proc)
+
+    def unregister_subprocess(self, proc: subprocess.Popen[Any]) -> None:
+        if self._manager is not None:
+            self._manager._unregister_proc(self.job_id, proc)
+
+    def update_progress(self, progress: int, stage: str | None = None) -> None:
         factory = get_session_factory()
         with factory() as db:
             job = db.get(Job, self.job_id)
@@ -40,6 +54,10 @@ class JobContext:
             if job.status == "CANCEL_REQUESTED":
                 raise InterruptedError("Job cancellation requested by user.")
             job.progress = max(0, min(100, int(progress)))
+            if stage:
+                res = dict(job.result_json or {})
+                res["_stage"] = stage
+                job.result_json = res
             job.heartbeat_at = utcnow()
             db.commit()
 
@@ -69,8 +87,47 @@ class JobContext:
 
 
 class JobManager:
-    def __init__(self, max_workers: int = 2) -> None:
+    def __init__(self, max_workers: int = 3) -> None:
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="aquila-worker")
+        self._proc_lock = threading.Lock()
+        self._active_procs: dict[str, set[subprocess.Popen[Any]]] = {}
+
+    def _register_proc(self, job_id: str, proc: subprocess.Popen[Any]) -> None:
+        with self._proc_lock:
+            self._active_procs.setdefault(job_id, set()).add(proc)
+
+    def _unregister_proc(self, job_id: str, proc: subprocess.Popen[Any]) -> None:
+        with self._proc_lock:
+            procs = self._active_procs.get(job_id)
+            if procs:
+                procs.discard(proc)
+                if not procs:
+                    self._active_procs.pop(job_id, None)
+
+    def _terminate_job_subprocesses(self, job_id: str) -> int:
+        with self._proc_lock:
+            procs = list(self._active_procs.pop(job_id, set()))
+        killed = 0
+        for proc in procs:
+            if proc.poll() is None:
+                try:
+                    if os.name == "nt":
+                        subprocess.run(
+                            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                            capture_output=True,
+                            timeout=5,
+                            check=False,
+                        )
+                    else:
+                        proc.terminate()
+                    killed += 1
+                except Exception:
+                    try:
+                        proc.kill()
+                        killed += 1
+                    except Exception:
+                        pass
+        return killed
 
     def recover_stale_jobs(self, db: Session, stale_after_seconds: int = 900) -> int:
         cutoff = utcnow() - timedelta(seconds=stale_after_seconds)
@@ -136,6 +193,8 @@ class JobManager:
             job.finished_at = utcnow()
         elif job.status == "RUNNING":
             job.status = "CANCEL_REQUESTED"
+            # Immediately kill any attached child subprocesses (e.g., Qlib / TradingAgents CLI)
+            self._terminate_job_subprocesses(job_id)
         db.commit()
         db.refresh(job)
         return job
@@ -163,7 +222,7 @@ class JobManager:
             payload = dict(job.payload_json or {})
             db.commit()
 
-        ctx = JobContext(job_id=job_id, worker_id=worker_id)
+        ctx = JobContext(job_id=job_id, worker_id=worker_id, manager=self)
         try:
             result = runner(ctx, payload) or {}
             with factory() as db:
@@ -181,6 +240,7 @@ class JobManager:
                 job.finished_at = utcnow()
                 db.commit()
         except InterruptedError as cancel_exc:
+            self._terminate_job_subprocesses(job_id)
             with factory() as db:
                 job = db.get(Job, job_id)
                 if job:
@@ -190,20 +250,26 @@ class JobManager:
                     job.finished_at = utcnow()
                     db.commit()
         except Exception as exc:
+            self._terminate_job_subprocesses(job_id)
             tb = traceback.format_exc()
             logger.error("Job %s (%s) failed: %s", job_id, worker_id, exc)
             with factory() as db:
                 job = db.get(Job, job_id)
                 if job:
-                    job.status = "FAILED"
-                    job.error_code = getattr(exc, "code", exc.__class__.__name__)
-                    job.error_message = str(exc)
-                    job.stderr_log = tb[-8000:]
+                    if job.status == "CANCEL_REQUESTED":
+                        job.status = "CANCELLED"
+                        job.error_code = "JOB_CANCELLED"
+                        job.error_message = "Subprocess terminated upon user cancellation request."
+                    else:
+                        job.status = "FAILED"
+                        job.error_code = getattr(exc, "code", exc.__class__.__name__)
+                        job.error_message = str(exc)
+                        job.stderr_log = tb[-8000:]
                     job.finished_at = utcnow()
                     db.commit()
 
 
-job_manager = JobManager(max_workers=2)
+job_manager = JobManager(max_workers=3)
 
 
 def serialize_job(job: Job) -> dict[str, Any]:

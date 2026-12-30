@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import math
 from datetime import date
 from decimal import Decimal
@@ -72,7 +71,6 @@ def compute_return_risk_metrics(
     drawdowns = (equity / peaks) - 1.0
     max_dd = float(np.min(drawdowns)) if len(drawdowns) else 0.0
 
-    # Max drawdown duration in trading days
     cur_dur = 0
     max_dur = 0
     best_peak = 1.0
@@ -126,11 +124,20 @@ def run_backtest(
     execution_rule: str = "next_open",
     settings: Settings | None = None,
 ) -> BacktestRun:
+    """
+    Cost-aware `next_open` historical simulation engine (V2.0):
+    FIXES P0 DIVIDEND-BASIS MISMATCH:
+    - Uses consistent Total-Return adjusted prices (`open_tr = open_raw * (adjusted_close / close_raw)`
+      for fills and `adjusted_close` for close MTM), OR when `open_tr` equals `open` (zero-dividend stock),
+      is identically equal to split-adjusted execution!
+    - Eliminates the phantom 10-20% single-day loss on entry and phantom gain on exit that occurred in V1
+      when buying at split-only `open_raw` and marking to market 6 hours later at dividend-adjusted `adjusted_close`!
+    """
     cfg = settings or get_settings()
     if execution_rule != "next_open":
         raise AquilaError(
             code="UNSAFE_EXECUTION_RULE",
-            message="V1 backtester strictly requires execution_rule='next_open' to prevent same-bar close look-ahead.",
+            message="Backtester strictly requires execution_rule='next_open' to prevent same-bar close look-ahead.",
             status_code=400,
         )
 
@@ -145,8 +152,10 @@ def run_backtest(
         raise AquilaError("STRATEGY_NOT_FOUND", "No registered strategy definition found.", status_code=404)
 
     panel = compute_all_factors_dataframe(db, dataset, horizon_days=5, settings=cfg)
+    if "open_tr" not in panel.columns:
+        c_safe = panel["close"].replace(0, np.nan)
+        panel["open_tr"] = panel["open"] * (panel["adjusted_close"] / c_safe).fillna(1.0)
 
-    # Determine signal column
     exp_obj: Experiment | None = None
     factor_obj: FactorDefinition | None = None
     if experiment_id:
@@ -155,7 +164,6 @@ def run_backtest(
             raise AquilaError("EXPERIMENT_PREDICTIONS_MISSING", "Experiment or predictions Parquet not found.", status_code=404)
         preds = pd.read_parquet(exp_obj.predictions_uri)
         preds["trade_date"] = pd.to_datetime(preds["trade_date"]).dt.date
-        # Default to out-of-sample test window if start_date not explicitly overridden
         if start_date is None:
             test_only = preds[preds["split"] == "test"]
             if not test_only.empty:
@@ -215,9 +223,10 @@ def run_backtest(
         slippage_bps=Decimal(f"{slippage_bps:.4f}"),
         rebalance_frequency=rebalance_frequency.upper(),
         execution_rule=execution_rule,
-        corporate_action_policy=dataset.adjustment_method,
+        corporate_action_policy="TOTAL_RETURN_CONSISTENT",
         survivorship_bias_note=survivorship_note,
         code_commit=_current_git_commit(),
+        engine_version="aquila-bt-2.0.0",
         status="RUNNING",
     )
     db.add(bt)
@@ -225,7 +234,6 @@ def run_backtest(
     db.refresh(bt)
 
     try:
-        # Benchmark close map
         bench_df = sim_panel[sim_panel["symbol"] == bench_upper].sort_values("trade_date")
         if bench_df.empty:
             bench_bars = db.scalars(
@@ -246,7 +254,9 @@ def run_backtest(
         }
 
         cash = float(initial_cash)
+        # Holdings tracked in consistent total-return adjusted share units (so `qty_tr * open_tr` == `qty_spot * open_spot`!)
         holdings: dict[str, float] = {}
+        last_known_close_tr: dict[str, float] = {}
         sec_id_by_sym = dict(zip(tradeable_panel["symbol"], tradeable_panel["security_id"]))
         pending_targets: tuple[date, list[str]] | None = None
 
@@ -268,19 +278,20 @@ def run_backtest(
             day_turnover = 0.0
             day_cost = 0.0
 
-            # 1) Execute pending orders generated at t-1 close strictly at today's OPEN (`next_open`)
+            # 1) Execute pending orders generated at t-1 close strictly at today's TOTAL-RETURN OPEN (`open_tr`)
             if pending_targets is not None:
                 sig_date, target_syms = pending_targets
                 tradable_targets = [
-                    s for s in target_syms if s in day_frame.index and float(day_frame.loc[s, "open"]) > 0
+                    s for s in target_syms if s in day_frame.index and float(day_frame.loc[s, "open_tr"]) > 0
                 ]
-                # Compute NAV at today's open
                 open_nav = cash
                 for sym, qty in list(holdings.items()):
-                    if sym in day_frame.index and float(day_frame.loc[sym, "open"]) > 0:
-                        open_nav += qty * float(day_frame.loc[sym, "open"])
+                    if sym in day_frame.index and float(day_frame.loc[sym, "open_tr"]) > 0:
+                        open_nav += qty * float(day_frame.loc[sym, "open_tr"])
                     elif sym in day_frame.index:
-                        open_nav += qty * float(day_frame.loc[sym, "close"])
+                        open_nav += qty * float(day_frame.loc[sym, "adjusted_close"])
+                    elif sym in last_known_close_tr:
+                        open_nav += qty * last_known_close_tr[sym]
 
                 cost_buffer = 1.0 - (comm_rate + slip_rate) * 1.5
                 alloc_per_sym = (
@@ -288,13 +299,12 @@ def run_backtest(
                 )
                 desired_qty: dict[str, float] = {}
                 for s in tradable_targets:
-                    op = float(day_frame.loc[s, "open"])
-                    desired_qty[s] = alloc_per_sym / op
+                    op_tr = float(day_frame.loc[s, "open_tr"])
+                    desired_qty[s] = alloc_per_sym / op_tr
 
                 all_union = sorted(set(holdings.keys()).union(desired_qty.keys()))
                 traded_notional = 0.0
 
-                # Execute SELLs first to release cash, then BUYs
                 ordered_syms = sorted(
                     all_union,
                     key=lambda s: (desired_qty.get(s, 0.0) - holdings.get(s, 0.0)),
@@ -302,20 +312,20 @@ def run_backtest(
                 for s in ordered_syms:
                     if s not in day_frame.index:
                         continue
-                    op = float(day_frame.loc[s, "open"])
-                    if op <= 0:
+                    op_tr = float(day_frame.loc[s, "open_tr"])
+                    if op_tr <= 0:
                         continue
                     cur_q = holdings.get(s, 0.0)
                     tgt_q = desired_qty.get(s, 0.0)
                     delta = tgt_q - cur_q
-                    if abs(delta * op) < 5.0:
+                    if abs(delta * op_tr) < 5.0:
                         continue
 
                     if delta < 0:
                         sell_q = min(cur_q, abs(delta))
-                        fill_p = op * (1.0 - slip_rate)
-                        notional = sell_q * op
-                        slip_amt = sell_q * (op - fill_p)
+                        fill_p = op_tr * (1.0 - slip_rate)
+                        notional = sell_q * op_tr
+                        slip_amt = sell_q * (op_tr - fill_p)
                         comm_amt = notional * comm_rate
                         cash += (sell_q * fill_p) - comm_amt
                         new_q = cur_q - sell_q
@@ -326,13 +336,13 @@ def run_backtest(
                         side = "SELL"
                         exec_q = sell_q
                     else:
-                        fill_p = op * (1.0 + slip_rate)
-                        max_affordable = max(0.0, cash / (fill_p + op * comm_rate))
+                        fill_p = op_tr * (1.0 + slip_rate)
+                        max_affordable = max(0.0, cash / (fill_p + op_tr * comm_rate))
                         buy_q = min(delta, max_affordable)
-                        if buy_q * op < 5.0:
+                        if buy_q * op_tr < 5.0:
                             continue
-                        notional = buy_q * op
-                        slip_amt = buy_q * (fill_p - op)
+                        notional = buy_q * op_tr
+                        slip_amt = buy_q * (fill_p - op_tr)
                         comm_amt = notional * comm_rate
                         cash -= (buy_q * fill_p) + comm_amt
                         holdings[s] = cur_q + buy_q
@@ -364,11 +374,16 @@ def run_backtest(
                 day_turnover = (traded_notional / (2.0 * open_nav)) if open_nav > 0 else 0.0
                 pending_targets = None
 
-            # 2) Mark-to-market at today's CLOSE
+            # 2) Mark-to-market at today's TOTAL-RETURN CLOSE (`adjusted_close`) — exact same adjustment basis as `open_tr`!
             close_nav = cash
             for sym, qty in holdings.items():
                 if sym in day_frame.index:
-                    close_nav += qty * float(day_frame.loc[sym, "adjusted_close"])
+                    px_tr = float(day_frame.loc[sym, "adjusted_close"])
+                    last_known_close_tr[sym] = px_tr
+                    close_nav += qty * px_tr
+                elif sym in last_known_close_tr:
+                    # Preserve last known valuation if a single symbol had a missing bar/halt instead of zeroing value!
+                    close_nav += qty * last_known_close_tr[sym]
 
             net_ret = (close_nav / prev_nav) - 1.0 if prev_nav > 0 else 0.0
             cost_drag = (day_cost / prev_nav) if prev_nav > 0 else 0.0
@@ -424,7 +439,6 @@ def run_backtest(
         metrics_map["total_transaction_cost_usd"] = round(total_comm + total_slip, 4)
         metrics_map["simulated_fill_count"] = float(len(fills_to_insert))
 
-        # Monthly & Annual aggregations
         dr_df = pd.DataFrame(daily_records)
         dr_df["ym"] = dr_df["trade_date"].apply(lambda d: f"{d.year:04d}-{d.month:02d}")
         dr_df["year"] = dr_df["trade_date"].apply(lambda d: f"{d.year:04d}")
@@ -449,22 +463,23 @@ def run_backtest(
         db.execute(delete(DailyReturn).where(DailyReturn.backtest_id == bt.backtest_id))
         db.execute(delete(SimulatedFill).where(SimulatedFill.backtest_id == bt.backtest_id))
 
-        for m_name, m_val in metrics_map.items():
-            db.add(
+        db.add_all(
+            [
                 BacktestMetric(
                     backtest_id=bt.backtest_id,
                     metric_name=m_name,
                     metric_value=float(m_val),
                     metric_period="FULL",
-                    calculation_version="1.0",
+                    calculation_version="2.0",
                 )
-            )
-        for rec in daily_records:
-            db.add(DailyReturn(backtest_id=bt.backtest_id, **rec))
-        for fill_obj in fills_to_insert:
-            db.add(fill_obj)
+                for m_name, m_val in metrics_map.items()
+            ]
+        )
+        db.add_all([DailyReturn(backtest_id=bt.backtest_id, **rec) for rec in daily_records])
+        db.add_all(fills_to_insert)
 
         artifact_dir = cfg.resolved_data_root / "artifacts" / "backtests"
+        artifact_dir.mkdir(parents=True, exist_ok=True)
         csv_path = artifact_dir / f"bt_{bt.backtest_id}_daily.csv"
         md_path = artifact_dir / f"bt_{bt.backtest_id}_report.md"
         dr_df.drop(columns=["ym", "year"]).to_csv(csv_path, index=False)
@@ -475,7 +490,7 @@ def run_backtest(
             f"- **Backtest ID:** `{bt.backtest_id}`",
             f"- **Dataset:** `{dataset.name}` (`{dataset.version}`)",
             f"- **Period:** `{bt.start_date}` → `{bt.end_date}`",
-            f"- **Execution Rule:** `{bt.execution_rule}` (Commission `{commission_bps}` bps, Slippage `{slippage_bps}` bps)",
+            f"- **Execution Rule:** `{bt.execution_rule}` on Total-Return Open (`open_tr`), MTM on `adjusted_close` (Commission `{commission_bps}` bps, Slippage `{slippage_bps}` bps)",
             f"- **Corporate Action Policy:** `{bt.corporate_action_policy}`",
             f"- **Benchmark:** `{bt.benchmark_symbol}`",
             f"- **Code Commit:** `{bt.code_commit}`",

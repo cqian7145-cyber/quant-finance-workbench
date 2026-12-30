@@ -325,6 +325,8 @@ export const ModelLabPage: React.FC<{ dark: boolean }> = ({ dark }) => {
                 {activeExp.metrics?.worker_runtime && (
                   <div className="text-sky-400">
                     Isolated Conda Subprocess: pyqlib=={activeExp.metrics.worker_runtime.qlib_version}, lightgbm=={activeExp.metrics.worker_runtime.lightgbm_version}
+                    {activeExp.metrics.worker_runtime.qlib_pipeline ? ` · ${activeExp.metrics.worker_runtime.qlib_pipeline}` : ""}
+                    {activeExp.metrics.worker_runtime.walk_forward_folds ? ` · Walk-Forward Folds=${activeExp.metrics.worker_runtime.walk_forward_folds}` : ""}
                   </div>
                 )}
               </div>

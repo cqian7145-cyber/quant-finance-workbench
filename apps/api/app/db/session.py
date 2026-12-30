@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from collections.abc import Generator
 from typing import Any
-from sqlalchemy import create_engine, event, text
+from alembic import command
+from alembic.config import Config as AlembicConfig
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from app.core.config import Settings, get_settings
@@ -37,7 +40,7 @@ class DatabaseRuntime:
             self.fallback_active = True
             self.fallback_reason = (
                 "DATABASE_URL still uses placeholder credentials ('CHANGE_ME'); "
-                "using local SQLite storage with schema_translate_map until PostgreSQL credentials are set in .env."
+                "using local SQLite WAL storage with schema_translate_map until PostgreSQL credentials are set in .env."
             )
             target_url = cfg.resolved_sqlite_url
 
@@ -47,10 +50,10 @@ class DatabaseRuntime:
                 with engine.connect() as conn:
                     conn.execute(text("SELECT 1"))
             except Exception as exc:
-                logger.warning("PostgreSQL unreachable (%s); activating SQLite fallback.", exc)
+                logger.warning("PostgreSQL unreachable (%s); activating SQLite WAL fallback.", exc)
                 engine.dispose()
                 self.fallback_active = True
-                self.fallback_reason = f"PostgreSQL connection failed ({exc.__class__.__name__}); using local SQLite fallback."
+                self.fallback_reason = f"PostgreSQL connection failed ({exc.__class__.__name__}); using local SQLite WAL fallback."
                 target_url = cfg.resolved_sqlite_url
                 engine = self._build_engine(target_url)
 
@@ -79,6 +82,9 @@ class DatabaseRuntime:
             def _set_sqlite_pragma(dbapi_connection: Any, _connection_record: Any) -> None:
                 cursor = dbapi_connection.cursor()
                 cursor.execute("PRAGMA foreign_keys=ON;")
+                cursor.execute("PRAGMA journal_mode=WAL;")
+                cursor.execute("PRAGMA synchronous=NORMAL;")
+                cursor.execute("PRAGMA busy_timeout=30000;")
                 cursor.close()
 
             return engine
@@ -117,9 +123,36 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def initialize_database(engine: Engine | None = None) -> None:
+    """
+    Applies Alembic migrations programmatically to `head` when initializing the active runtime engine,
+    and ensures any pre-existing un-stamped SQLite databases are cleanly upgraded and stamped to head.
+    """
     from app.models import entities  # noqa: F401
 
     eng = engine or get_engine()
+    api_root = Path(__file__).resolve().parents[2]
+    alembic_ini = api_root / "alembic.ini"
+
+    if eng is db_runtime.engine and alembic_ini.exists():
+        try:
+            alembic_cfg = AlembicConfig(str(alembic_ini))
+            alembic_cfg.set_main_option("script_location", str(api_root / "alembic"))
+            # Avoid resetting application root logger during TestClient/lifespan runs
+            alembic_cfg.attributes["configure_logger"] = False
+            insp = inspect(eng)
+            existing_tables = set(insp.get_table_names())
+            if "securities" in existing_tables and "alembic_version" not in existing_tables:
+                # Pre-v1.3 database created before programmatic Alembic boot: create new tables & stamp head
+                Base.metadata.create_all(bind=eng)
+                ensure_mart_views(eng)
+                command.stamp(alembic_cfg, "head")
+                return
+            command.upgrade(alembic_cfg, "head")
+            ensure_mart_views(eng)
+            return
+        except Exception as exc:
+            logger.warning("Programmatic Alembic upgrade fallback triggered (%s); syncing metadata.", exc)
+
     if eng.dialect.name == "postgresql":
         with eng.begin() as conn:
             for schema in AQUILA_SCHEMAS:

@@ -139,9 +139,9 @@ export const FactorLabPage: React.FC<{ dark: boolean }> = ({ dark }) => {
   return (
     <PageTransition>
       <SectionHeader
-        badge="CROSS-SECTIONAL ALPHA DIAGNOSTICS"
-        title="Factor Lab — IC, Quantile Spreads & PIT Audit"
-        subtitle="Execution-aligned forward returns (Open_{t+1+H} / Open_{t+1} - 1) · Point-in-Time SEC XBRL enforcement · Collinearity matrix"
+        badge="CROSS-SECTIONAL ALPHA & NEWEY-WEST HAC DIAGNOSTICS"
+        title="Factor Lab — IC, HAC t-Stats, Quantile Spreads & PIT Audit"
+        subtitle="Total-Return forward returns (OpenTR_{t+1+H} / OpenTR_{t+1} - 1) · DuckDB ASOF PIT XBRL alignment · Newey-West HAC t-stat & daily CS Spearman collinearity"
       />
 
       <Card className="p-4 space-y-3.5">
@@ -234,7 +234,7 @@ export const FactorLabPage: React.FC<{ dark: boolean }> = ({ dark }) => {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
             <StatCard label="IC Mean" value={fmtNumber(activeEval.ic_mean, 4)} />
             <StatCard label="Rank IC Mean" value={fmtNumber(activeEval.rank_ic_mean, 4)} />
-            <StatCard label="Rank IC t-Stat" value={fmtNumber(activeEval.rank_ic_tstat, 2)} accent="purple" />
+            <StatCard label="HAC Rank IC t" value={fmtNumber(activeEval.rank_ic_tstat, 2)} accent="purple" />
             <StatCard label="Rank IC > 0" value={fmtPercent(activeEval.rank_ic_positive_ratio, 1, false)} accent="emerald" />
             <StatCard label="L-S Ann. Spread" value={fmtPercent(activeEval.long_short_spread_annualized)} accent="emerald" />
             <StatCard label="Top-Q Turnover" value={fmtPercent(activeEval.turnover_mean, 1, false)} accent="amber" />

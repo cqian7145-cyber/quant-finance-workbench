@@ -9,12 +9,13 @@
 
 - **模块化单体 + 隔离计算 Worker（Modular Monolith + Isolated Workers）：**
   - **前端工作台（`apps/web`）：** React 18 + TypeScript + Vite + Tailwind CSS（`shadcn/ui` 语义设计令牌 + 深空微网格与聚光卡片）+ **Framer Motion**（`layoutId` 弹簧滑动标签栏、页面过渡动效、`Ctrl+K` / `⌘K` 全局命令面板）+ **TradingView Lightweight Charts**（带实时十字准星 OHLCV HUD、时间周期切换与官方署名）+ **Apache ECharts**（玻璃拟态提示框、IC 序列、分层收益、相关性矩阵、净值与水下回撤曲线）。覆盖 10 个一级模块与可折叠右侧 Research Copilot 证据抽屉。
-  - **后端主服务（`apps/api`）：** FastAPI + SQLAlchemy 2 + Alembic（三阶段拆分迁移，`reference` / `market` / `research` / `ai` / `system` / `mart` 六层逻辑 Schema）+ **DuckDB**（零拷贝 Parquet 分析扫描）。支持 PostgreSQL 主库与本地零配置 SQLite (`schema_translate_map`) 自动无缝降级。
-  - **三层本地数据湖（`data/`）：** Bronze（原始报文与 SHA-256 校验）→ Silver（标准化 `security_id`、UTC/纽约时区、复权与公司行动 Parquet）→ Gold（带版本 Manifest 的研究数据集与特征矩阵）。
-  - **严格防偏差量化引擎：**
-    - **Point-in-Time (PIT) 时点隔离：** 严格区分财报期间结束日 `period_end` 与 SEC 实际披露可得时间 `available_at`；FRED/ALFRED 宏观序列按 `vintage_date <= decision_date` 过滤，杜绝宏观修订值前视偏差。
-    - **时间序列 Purge & Embargo：** 训练 / 验证 / 测试集强制时间递增，自动清除跨越切分边界的前向收益标签窗口，标准化与缺失值填充仅在训练集拟合。
-    - **真实成交假设：** 默认强制 `execution_rule = "next_open"`（`t` 日收盘后信号 → `t+1` 日开盘含佣金与反向滑点成交），静态观察池回测自动附带幸存者偏差披露提示。
+  - **后端主服务（`apps/api`）：** FastAPI（按 6 大领域拆分的模块化路由 + SSE 实时任务流 + 本地 CSRF 防护）+ SQLAlchemy 2 + Alembic（四阶段迁移 `0001`–`0004`，`reference` / `market` / `research` / `ai` / `system` / `mart` 六层逻辑 Schema）+ **DuckDB**（零拷贝 Parquet 扫描与 `ASOF LEFT JOIN` 向量化 PIT 财务对齐）。支持 PostgreSQL 主库与本地零配置 SQLite (`WAL` + `schema_translate_map`) 自动无缝降级。
+  - **三层本地数据湖（`data/`）：** Bronze（原始报文与 SHA-256 校验）→ Silver（标准化 `security_id`、单季/YTD/年报严格分流、10-K/10-Q 正文分块与公司行动 Parquet）→ Gold（基于全量单元格数值 SHA-256 指纹的数据集与多级缓存特征矩阵）。
+  - **机构级防偏差量化与 GIPS 账本引擎（v1.3 全面加固）：**
+    - **Point-in-Time (PIT) & 拆股/TTM 口径一致：** 严格区分 `period_end` 与 `available_at`；自动剥离 XBRL 分部维度并合成精确滚动 12 个月（TTM）流量指标；利用拆股记录还原历史未复权成交价匹配 SEC 当期股本（消除 10–40 倍拆股市值失真）；FRED/ALFRED 宏观序列支持全历史修订链与无 Key 法定发布滞后（`ESTIMATED_RELEASE_LAG`）。
+    - **截面标准化/中性化、HAC 检验与滚动重训：** 因子检验内置 Bartlett 核 **Newey-West HAC 稳健 $t$ 统计量**与每日截面 Spearman 相关均值；模型训练内置日内 MAD 去极值、行业/对数市值 OLS 正交中性化、截面 Z-Score、截面超额收益标签、Purge & Embargo 隔离，以及基于真实 Qlib `DatasetH + DataHandlerLP(CSZScoreNorm)` 的 **Walk-Forward 滚动重训**。
+    - **总回报一致回测与 GIPS 份额净值法（TWR）：** 回测统一总回报开盘成交价（`open_tr`）与收盘盯市价（`adjusted_close`），彻底消除含息股跳空假损益；模拟组合采用 GIPS 份额净值法（`unit_nav`），剥离模拟出入金对投资收益率的干扰。
+    - **L3 原生工具规划、引文校验与 DPAPI 安全保险箱：** Google Gemini 4 (`Hydrogen`/`Neon`/`Carbon`) 与 `3.5 Flash-Lite` 原生挂载 12 个只读 `functionDeclarations` + 严格 `responseSchema`，内置确定性 `[CLAIM-*]` 幻觉核验器、Windows DPAPI 本地密钥加密、`/ai/test` 密钥外带拦截与 Obsidian 审核归档路径穿越防线。
   - **外部十款工具与本地知识库复用（`adapters/` & `workers/`）：**
     - **Microsoft Qlib + LightGBM (`workers/qlib`)：** 通过独立子进程调用隔离 Conda 环境（`pyqlib==0.9.7`, `lightgbm==4.7.0`），避免依赖冲突。
     - **SEC EDGAR / FRED：** 官方直连适配器，内置 Fair Access 限流（`< 8 req/s`）、指数退避重试与本地缓存。

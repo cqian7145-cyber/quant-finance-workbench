@@ -100,3 +100,23 @@ class SecEdgarClient:
         if "data" in payload and "_aquila_bronze_meta" in payload:
             payload = payload["data"]
         return payload, bronze_path, digest, url
+
+    def get_filing_html(self, filing_url: str, accession_no: str, max_bytes: int = 3_500_000) -> tuple[str, Path]:
+        """Downloads and caches primary 10-K/10-Q HTML document in Bronze storage under SEC Fair Access throttling."""
+        safe_acc = "".join(ch for ch in accession_no if ch.isalnum() or ch == "-")
+        cache_path = self.bronze_dir / f"filing_doc_{safe_acc}.html"
+        if cache_path.exists() and cache_path.stat().st_size > 200:
+            return cache_path.read_text(encoding="utf-8", errors="replace"), cache_path
+
+        headers = {
+            "User-Agent": self.user_agent,
+            "Accept": "text/html,application/xhtml+xml,*/*",
+            "Accept-Encoding": "gzip, deflate",
+        }
+        self._throttle()
+        with httpx.Client(timeout=self.timeout, headers=headers, follow_redirects=True) as client:
+            resp = client.get(filing_url)
+            resp.raise_for_status()
+            raw_bytes = resp.content[:max_bytes]
+            cache_path.write_bytes(raw_bytes)
+            return raw_bytes.decode("utf-8", errors="replace"), cache_path

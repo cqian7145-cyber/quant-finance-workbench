@@ -9,11 +9,12 @@ import { PageTransition, SectionHeader } from "../../components/ui/PageTransitio
 import { StatCard } from "../../components/ui/StatCard";
 import { API_BASE, apiRequest } from "../../lib/api";
 import { fmtCurrency, fmtNumber, fmtPercent, gainColorClass } from "../../lib/format";
+import type { PortfolioLedger } from "../../lib/types";
 
 const TX_TYPES = ["BUY", "SELL", "DIVIDEND", "SPLIT", "CASH_ADJUST"] as const;
 
 export const PortfolioPage: React.FC = () => {
-  const [portfolios, setPortfolios] = useState<any[]>([]);
+  const [portfolios, setPortfolios] = useState<PortfolioLedger[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [txType, setTxType] = useState<string>("BUY");
   const [symbol, setSymbol] = useState("MSFT");
@@ -29,7 +30,7 @@ export const PortfolioPage: React.FC = () => {
 
   const loadPortfolios = async () => {
     try {
-      const res = await apiRequest<any>("/api/v1/portfolios");
+      const res = await apiRequest<{ portfolios?: PortfolioLedger[] }>("/api/v1/portfolios");
       const list = res.portfolios || [];
       setPortfolios(list);
       if (list.length && !selectedId) setSelectedId(list[0].portfolio_id);
@@ -76,9 +77,9 @@ export const PortfolioPage: React.FC = () => {
   return (
     <PageTransition>
       <SectionHeader
-        badge="VIRTUAL PAPER ACCOUNTING LEDGER"
+        badge="GIPS UNITIZED NAV PAPER ACCOUNTING LEDGER"
         title="Simulated Portfolio (`simulation = true`)"
-        subtitle="Deterministic transaction-rebuilt accounting · Cash, cost basis, dividends, splits & sector weights · GnuCash double-entry CSV export"
+        subtitle="GIPS Time-Weighted Return (external cash deposits/withdrawals mint/redeem units without distorting TWR) · Chronological replay guard · GnuCash CSV export"
         actions={
           current && (
             <a
@@ -94,7 +95,7 @@ export const PortfolioPage: React.FC = () => {
       <div className="flex items-center gap-2.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-300">
         <ShieldAlert className="h-4 w-4 shrink-0 text-sky-400" />
         <span>
-          <strong>Simulation Boundary:</strong> AQUILA V1 permanently disables live broker order-execution and fund-transfer endpoints. All entries below are simulated paper records.
+          <strong>Simulation &amp; GIPS Accounting Boundary:</strong> Live broker execution is permanently disabled. External <code>CASH_ADJUST</code> entries adjust shares outstanding at pre-flow Unit NAV (<code>${fmtNumber(current?.unit_nav ?? 1, 4)}</code>) so TWR reflects pure investment performance.
         </span>
       </div>
 
@@ -108,11 +109,14 @@ export const PortfolioPage: React.FC = () => {
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <StatCard label="Simulated Equity" value={fmtCurrency(current.total_equity)} />
-            <StatCard label="Virtual Cash" value={fmtCurrency(current.cash_balance)} />
-            <StatCard label="Market Value" value={fmtCurrency(current.positions_market_value)} />
             <StatCard
-              label="Total Return"
-              value={fmtPercent(current.total_return)}
+              label="Net Invested Cap."
+              value={fmtCurrency(current.net_invested_capital ?? current.initial_cash)}
+            />
+            <StatCard label="Virtual Cash" value={fmtCurrency(current.cash_balance)} />
+            <StatCard
+              label="GIPS TWR (Unit NAV)"
+              value={`${fmtPercent(current.total_return)} ($${fmtNumber(current.unit_nav ?? 1, 4)})`}
               valueClassName={gainColorClass(current.total_return)}
             />
             <StatCard
@@ -272,7 +276,7 @@ export const PortfolioPage: React.FC = () => {
                           </tr>
                         </thead>
                         <tbody>
-                          {current.positions.map((p: any) => (
+                          {current.positions.map((p) => (
                             <tr key={p.symbol}>
                               <td className="font-bold text-sky-400">{p.symbol}</td>
                               <td className="font-sans text-muted-foreground">{p.sector}</td>
@@ -312,7 +316,7 @@ export const PortfolioPage: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody>
-                        {(current.transactions || []).map((t: any) => (
+                        {(current.transactions || []).map((t) => (
                           <tr key={t.transaction_id}>
                             <td>{t.trade_date}</td>
                             <td>
